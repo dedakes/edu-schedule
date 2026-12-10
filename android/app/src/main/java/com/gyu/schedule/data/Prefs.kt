@@ -108,7 +108,7 @@ object Prefs {
     fun setTermStart(context: Context, value: String) =
         sp(context).edit().putString(KEY_TERM_START, value.trim()).apply()
 
-    fun getCurrentWeek(context: Context: Context): Int = sp(context).getInt(KEY_WEEK, 0)
+    fun getCurrentWeek(context: Context): Int = sp(context).getInt(KEY_WEEK, 0)
     fun setCurrentWeek(context: Context, value: Int) =
         sp(context).edit().putInt(KEY_WEEK, value).apply()
 
