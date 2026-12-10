@@ -1,17 +1,21 @@
-# 课表助手（强智教务系统）v2.0.9
+# 课表助手（学校教务系统通用）v2.1.0
 
-一个会**每次打开就自动登录教务系统核对课表**的安卓课表 App。
+一个会**每次打开就自动核对课表**的安卓课表 App。
 市面上的课表软件只能一次性导入，教务系统临时调课、换教室、补课时它们不会变；
 这个程序每次进程序（以及后台定时）都会回教务系统重新读一遍，发现变化就提醒你。
 
-**v2.0.0 起不再需要电脑、不需要服务器**：登录、验证码识别、课表解析全部打包在 App 里，
-手机有网就直接连接你所在学校的强智教务系统（jsxsd）。
+**不绑定任何学校**：代码里没有写死的教务系统网址。首次登录时用内置浏览器打开你学校的教务系统
+（填网址，或者只填学校名称让软件搜索并列出候选入口由你确认），在网页里正常登录一次即可；
+登录、验证码识别、课表解析都在手机里完成，不需要电脑，也没有中间服务器。
+
+**会自动检查更新**：启动时静默查一次 GitHub 上的最新发布（只读版本号，6 小时内不重复），
+有新版本就提示，点「立即更新」走 GitHub 直链下载并直接拉起系统安装器。
 
 ---
 
 ## 一、它是怎么工作的
 
-教务系统（强智 jsxsd）的登录流程：
+强智 jsxsd 教务系统的登录流程：
 
 1. `GET /jsxsd/` 拿会话 Cookie（`bzb_jsxsd`、`SERVERID`）；
 2. `GET /jsxsd/verifycode.servlet` 取验证码图片（答案记在服务端会话里）；
@@ -19,17 +23,23 @@
    `loginMethod=LoginToXk`、`userAccount=学号`、`userPassword=`（空）、
    `RANDOMCODE=验证码`、`encoded=base64(学号)%%%base64(密码)`。
 
-App 内部把四件事都做了：
+首次登录走**内置浏览器**（`web/WebLoginActivity.kt`），用户在网页上自己完成登录；
+之后 App 用保留下来的会话 Cookie 直接拉课表，必要时才回到自动登录协议。
+
+App 内部的能力：
 
 | 能力 | 实现位置 | 说明 |
 | --- | --- | --- |
-| 登录协议 + Cookie 会话 | `net/JwxtSession.kt` | OkHttp + 本地 CookieJar，会话存下来下次优先复用 |
+| 内置浏览器登录 | `web/WebLoginActivity.kt` | WebView 打开学校教务系统；登录时读出表单里的学号密码 |
+| 网页痕迹清理 | `web/WebSession.kt` | 退出登录时清 Cookie / localStorage / 缓存 |
+| 登录协议 + Cookie 会话 | `net/JwxtSession.kt` | OkHttp + 本地 CookieJar，根地址从本地设置读取 |
 | 验证码识别 | `ocr/CaptchaOcr.kt` | ddddocr 的 `common_old.onnx` 模型，跑在手机上（ONNX Runtime Android），离线识别 |
 | 课表解析 | `net/ScheduleParser.kt` | jsoup 解析课表表格 → 结构化课程 |
 | 变更比对 + 缓存 | `net/SyncEngine.kt` | SHA-256 指纹 + 逐门课对比，生成中文变更说明 |
+| 自动检查更新 | `net/UpdateChecker.kt`、`util/UpdateDialog.kt` | 读 GitHub 最新 release，比对版本号，下载 apk 并调起安装器 |
 
-流程：打开 App →（有 Cookie 就直接拉课表，没有就自动登录，识别验证码，最多重试 3 次）→
-解析课表 → 和上次存的课表比对 → 有变化弹提示条 + 发通知。
+流程：打开 App → 有账号就直接拉课表（Cookie 还在就一次请求搞定）→ 解析课表 →
+和上次存的课表比对 → 有变化弹提示条 + 发通知。
 
 验证码识别失败时（模型偶尔会看错）会弹一张验证码图片让你输一次，输完继续，不影响日常使用。
 
@@ -39,7 +49,7 @@ App 内部把四件事都做了：
 
 ```
 课表项目/
-├─ 课表助手-v2.0.9.apk           # 装到手机上的安装包（39MB，含识别模型）
+├─ 课表助手-v2.1.0.apk           # 装到手机上的安装包（39MB，含识别模型）
 ├─ android/                      # Android 工程（Kotlin，可直接用 Android Studio 打开）
 │  └─ app/src/main/
 │     ├─ assets/
@@ -47,16 +57,20 @@ App 内部把四件事都做了：
 │     │  └─ captcha_charset.json # 字符表（8210 个字符）
 │     └─ java/com/gyu/schedule/
 │        ├─ MainActivity.kt      # 课表页（自动同步、周次切换、变更提示）
-│        ├─ LoginActivity.kt     # 首次登录
+│        ├─ LoginActivity.kt     # 登录入口：填网址 / 搜学校名称
 │        ├─ SettingsActivity.kt  # 设置
-│        ├─ data/                # 账号加密存储、课表模型
+│        ├─ web/
+│        │  ├─ WebLoginActivity.kt # 内置浏览器：打开教务系统、抓登录表单、确认搜索结果
+│        │  └─ WebSession.kt     # 退出登录时清网页 Cookie / 缓存
+│        ├─ data/                # 账号加密存储、课表模型、学校根地址
 │        ├─ net/
-│        │  ├─ JwxtSession.kt    # 教务系统登录 + 抓课表（含 Cookie 持久化）
+│        │  ├─ JwxtSession.kt    # 教务系统登录 + 抓课表（根地址来自本地设置）
 │        │  ├─ ScheduleParser.kt # 课表 HTML 解析
-│        │  └─ SyncEngine.kt     # 同步编排、变更比对、缓存
+│        │  ├─ SyncEngine.kt     # 同步编排、变更比对、缓存
+│        │  └─ UpdateChecker.kt  # 查 GitHub 最新 release、比对版本号
 │        ├─ ocr/CaptchaOcr.kt    # 端上验证码识别（ONNX）
 │        ├─ ui/ScheduleGridView.kt # 自绘课表网格
-│        ├─ util/                # 通知、网络状态、验证码弹窗
+│        ├─ util/                # 通知、网络状态、验证码弹窗、用户协议、更新下载安装
 │        └─ work/SyncWorker.kt   # 后台定时检查
 └─ backend/                      # 【可选，App 已不再使用】Python 版参考实现
 ```
@@ -103,12 +117,15 @@ App 内部把四件事都做了：
 - 不知道开学哪天：点「把本周当第 1 周」，直接以当前这一周为第 1 周（周次就是相对的，也能用）。
 - **自动兜底**：第一次同步时如果还没设过开学时间，会从课表页面上的「当前第 X 周」倒推开学日，
   先停在正确的那一周；页面没写的话，App 会问一次「现在第几周？」，之后不再打扰。
-- 改完设置回到课表页会立刻重新定位，不用重启；手动点过某一周的话，当次会话以手点的为准。
+- 改完设置回到课表页会立即重新定位，不用重启；手动点过某一周的话，当次会话以手点的为准。
 - 表头第二行那一周的日期（`12/7 … 12/13`）也是从开学时间推出来的，没设就只显示星期。
 
 ---
 
 ## 三之三、真实页面的结构（v2.0.9 起）
+
+> 下面是按贵阳学院（gyu.edu.cn）那份真实「学期理论课表」页面逐格校准的规则，其他学校的页面结构可能不同；
+> 解析失败时可以到设置页导出原始页面再对照调整。
 
 拿用户导出的真实「学期理论课表」页面逐格对过，这个页面和网上常见的老版 `xskb_list.do` 完全不是一回事：
 
@@ -132,12 +149,58 @@ App 内部把四件事都做了：
 
 ## 四、装到手机上
 
-1. 把 `课表助手-v2.0.9.apk` 传到手机（微信文件传输助手 / 数据线都行），
-   安装时允许「未知来源应用」。
-2. 打开「我的课表」，填学号和教务系统密码，点「登录并读取课表」。
-3. 登录成功后账号密码加密保存在手机本地，课表缓存在本地；以后每次打开都会自动核对。
+1. 把 `课表助手-v2.1.0.apk` 传到手机（微信文件传输助手 / 数据线都行），
+   安装时允许「未知来源应用」。和旧版包名、签名一致，可以直接覆盖安装。
+2. **首次打开会先弹《用户使用协议》**：里面写清了软件怎么连教务系统、学号密码怎么保存在本地、
+   会用到哪些权限以及免责说明，点「同意并继续」才会进登录页；点「不同意并退出」直接退出，
+   什么都不读、什么都不存。同意状态记在本地，之后启动不再打扰。
+3. 登录页只有两种方式，**不再直接输入学号密码**：
+   - **知道网址**：填 `https://jwxt.你的学校.edu.cn` 这类地址，点「打开网页去登录」；
+   - **只知道学校名称**：填「贵州大学」这类名称，点「搜索教务系统入口」，软件会在内置浏览器里搜，
+     把候选链接列出来，你挑一个进。
+4. 在内置浏览器里像平时一样输学号、密码、验证码完成登录。**登录成功后软件会自动读出这次登录的
+   学号和密码**，加密保存在本机，然后回到课表页开始读取课表。
+5. 以后每次打开都会自动核对；**退出登录会清空账号、密码、会话、课表缓存和浏览器登录痕迹**，
+   下次进入需要重新登录。
 
 > 支持 arm64-v8a / armeabi-v7a 两种 CPU 架构（覆盖近几年的手机）。
+
+---
+
+## 四之一、登录与账号是怎么处理的
+
+- 登录页（`LoginActivity`）只负责收集「网址」或「学校名称」，真正的登录在内置浏览器
+  （`web/WebLoginActivity`）里完成；
+- 页面加载完会注入一段脚本，在你点登录按钮/按回车时读出登录表单里的学号与密码，
+  通过 `JavascriptInterface` 交回原生层（`CourseBridge.onCredential`）；
+- 判定登录成功：页面出现「退出系统 / 注销 / 安全退出」，或跳到 `xsMain` 之类的框架页；
+  此时把网页 Cookie、学号密码、学校根地址一起写进本地仓库（`Prefs`）；
+- **只在本地**：账号密码走 `EncryptedSharedPreferences`（AES-256），不上传任何服务器；
+  学校根地址存 `school_base_url`，退出登录时随账号一起清掉（课表地址、缓存也清）；
+- 学校地址变了会重建会话（`SyncEngine.sessionOf` 比较 `sessionBase`），旧 Cookie 直接作废。
+
+---
+
+## 四之二、自动检查更新怎么做的
+
+- 更新源固定为公开仓库 `github.com/dedakes/edu-schedule` 的 **latest release**，
+  只读 `https://api.github.com/repos/dedakes/edu-schedule/releases/latest`，不带任何账号信息；
+- 版本比对：tag 形如 `v2.1.0`（主版本；同一版本号再修一次才加 `-1`），先比数字段再比修订号；
+  App 里的「当前版本」= `BuildConfig.VERSION_NAME` + `UpdateChecker.CURRENT_REVISION`；
+- 时机：每次进入课表页自动查一次（6 小时内不重复，失败静默）；设置页「检查更新」可手动查；
+- 提示：弹窗列出新版本号、更新说明、安装包大小和 GitHub 直链，按钮为「立即更新 / 复制直链 / 以后再说」，
+  点「以后再说」只对这一个版本生效，下个版本还会提示；
+- 下载：OkHttp 流式下载到 `cache/update/`，带百分比进度，可取消；已下完的包重进软件可直接装，不用重下；
+- 安装：`FileProvider` 交给系统安装器（`REQUEST_INSTALL_PACKAGES`），首次会引导去系统设置
+  打开「允许安装未知应用」；
+- 发新版本的顺序：改代码 → 改 `versionName`（`versionCode` +1；同一版本号内再修才动 `CURRENT_REVISION`）→ 出包
+  `课表助手-vX.Y.Z.apk` → GitHub 建 Release（tag `vX.Y.Z`，上传这个 apk）。
+
+> 仓库必须是 public，私有时 GitHub API 免登录访问会返回 404，App 只会提示「更新源暂时不可用」。
+> 另外 GitHub 会把上传附件的中文文件名剥掉（`课表助手-v2.1.0.apk` → `-v2.1.0.apk`），
+> 上传后请在编辑页把附件名改成英文，例如 `course-schedule-v2.1.0.apk`。
+>
+> 当前已发布：<https://github.com/dedakes/edu-schedule/releases/latest>
 
 ---
 
@@ -155,7 +218,14 @@ App 内部把四件事都做了：
 ## 六、常见问题
 
 **Q：提示「手机没有联网」**
-App 完全靠手机网络直连教务系统，先确认 Wi-Fi / 移动数据是通的（能打开学校教务系统网页）。
+App 完全靠手机网络直连教务系统，先确认 Wi-Fi / 移动数据是通的（能打开学校教务系统网址）。
+
+**Q：网页能打开，但登录后没进课表页**
+说明没判定到登录成功，或没读到账号密码。可以在网页里再点一次登录；仍不行就看是不是弹了二次验证
+（短信、统一身份认证），这类流程软件读不到密码，需要回登录页重试。
+
+**Q：搜出来的链接不对**
+搜索用的是必应结果，个别学校官网标题不带「教务」字样。直接把教务系统网址填进「方式一」更快。
 
 **Q：提示「账号或密码错误」**
 密码在教务系统改过就去设置里清除缓存重新登录。连续错太多次教务系统可能临时锁定，等一会儿再试。
@@ -173,11 +243,15 @@ App 完全靠手机网络直连教务系统，先确认 Wi-Fi / 移动数据是�
 设置页填「开学第一周的周一」（例如 `2026-09-01`），App 按它推算周次；
 也可以在课表页直接点周次切换。
 
+**Q：提示「检查更新失败 / 更新源暂时不可用」**
+多半是仓库还是私有（GitHub 免登录访问返回 404），或者手机连不上 github.com。
+可以先在浏览器打开 `github.com/dedakes/edu-schedule/releases` 看能不能通。
+
 ---
 
 ## 七、二次开发
 
-- **教务系统换地址**：`net/JwxtSession.kt` 里的 `BASE` 常量。
+- **换学校 / 教务系统换地址**：不用改代码，登录页重新填网址登录即可（地址存在 `Prefs.getBaseUrl`，代码里的 `base` 都从它来）。
 - **课表路径变了**：同文件的 `SCHEDULE_PATHS`（按顺序试探，先试到的能用就停）。
 - **解析规则调整**：`net/ScheduleParser.kt`；改完跑单元测试确认没搞坏：
   ```powershell
@@ -187,14 +261,20 @@ App 完全靠手机网络直连教务系统，先确认 Wi-Fi / 移动数据是�
   测试用工程里的样例课表 HTML + 一张真实验证码图片（`app/src/test/resources/captcha_pixels.bin`）。
 - **换验证码模型**：替换 `app/src/main/assets/captcha_model.onnx` 与 `captcha_charset.json`
   （输入需为 `(1,1,64,W)` 灰度、输出 `(T,1,C)` 打分，索引 0 为 blank）。
+- **发新版本（自动更新要靠它）**：改 `app/build.gradle.kts` 的 `versionName`（`versionCode` 同时 +1；只在同一版本号内再修一次时才动 `UpdateChecker.CURRENT_REVISION`），
+  出包后到 GitHub 建 Release，tag 用 `v2.1.0` 这种版本号，把 `课表助手-v2.1.0.apk` 传成资产；
+  资产名以 `.apk` 结尾就会被自动识别为下载直链。
 - **重新打包**：
   ```powershell
   cd android
   $env:JAVA_HOME="D:\android-dev\jdk\jdk-17.0.21.1+2"
   $env:ANDROID_HOME="D:\android-dev\sdk"
-  D:\android-dev\gradle\gradle-8.7\bin\gradle.bat assembleRelease --no-daemon
+  D:\android-dev\gradle\gradle-8.7\bin\gradle.bat assembleRelease --no-daemon `
+    "-Dorg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m"
   ```
   产物在 `app/build/outputs/apk/release/app-release.apk`。
+  内存别给太大：这台机器上 `-Xmx3072m` 反而会在 `mergeDexRelease` 阶段让 daemon 崩掉（`hs_err_pid*.log`），
+  `-Xmx2048m` 17 秒就能出包。
   当前用的是工程内自带的调试签名（`app/keystore/debug.jks`，密码 android），
   要正式发布请换成自己的 keystore。
 - **注意**：工程放在中文路径下时，AGP 靠 `gradle.properties` 里的
@@ -209,4 +289,5 @@ App 完全靠手机网络直连教务系统，先确认 Wi-Fi / 移动数据是�
 - 验证码识别完全离线，模型和图片都不出手机；
 - 会话 Cookie 也加密保存在本地，用于减少重复登录；
 - 程序只读取你自己的课表，不修改教务系统里的任何数据；
+- 检查更新只向 GitHub 读一次公开的版本号，不发送学号、密码或任何设备信息；
 - 请不要把装了本 App 的手机借给他人，也不要分享自己的学号密码。
