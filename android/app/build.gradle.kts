@@ -11,8 +11,8 @@ android {
         applicationId = "com.gyu.schedule"
         minSdk = 24
         targetSdk = 34
-        versionCode = 13
-        versionName = "2.0.9"
+        versionCode = 14
+        versionName = "2.1.0"
         resourceConfigurations += listOf("zh", "en")
 
         // 只打包手机常用架构，控制安装包体积（ONNX Runtime 的 native 库）
@@ -43,6 +43,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
     kotlinOptions {
         jvmTarget = "17"
     }
