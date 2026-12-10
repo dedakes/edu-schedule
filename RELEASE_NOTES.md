@@ -70,7 +70,7 @@ cd D:\Users\Yu\桌面\课表项目\android
 
 ## 五、发布归档清单（GitHub）
 
-- 建议仓库名：`gyu-schedule`（默认私有，确认后再公开）；
+- 建议仓库名：`edu-schedule`（默认私有，确认后再公开）；
 - 打标签：`v2.0.9`；
 - Release 附件：`课表助手-v2.0.9.apk`（41,056,338 字节，versionCode 13 / versionName 2.0.9，debug 签名）；
 - 源码快照：本目录排除构建产物后的 zip（`课表助手-v2.0.9-source.zip`）。
@@ -91,7 +91,7 @@ cd D:\Users\Yu\桌面\课表项目\android
 
 网页方式（不依赖 git）：
 1. 解压发布包；
-2. 新建仓库 `gyu-schedule`，先保持私有；
+2. 新建仓库 `edu-schedule`，先保持私有；
 3. Add file → upload files，上传 `android/`、`backend/`、`README.md`、`RELEASE_NOTES.md`、`.gitignore`，提交；跳过 `debug.jks`；
 4. Releases → Draft a new release：tag `v2.0.9`，标题 `v2.0.9`，说明可粘贴本文件第一、二节；附件上传 `课表助手-v2.0.9.apk`；
 5. 核对无误后再把仓库转为公开。
