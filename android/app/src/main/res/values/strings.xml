@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">我的课表</string>
+    <string name="settings">设置</string>
+    <string name="login_title">登录教务系统</string>
+    <string name="login_subtitle">用内置浏览器打开学校教务系统完成登录。登录成功后，学号和密码只加密保存在这台手机上，不上传任何服务器。</string>
+    <string name="section_url_title">方式一 · 知道网址</string>
+    <string name="section_url_desc">填学校教务系统登录页地址，例如 https://jwxt.xxx.edu.cn</string>
+    <string name="url_hint">教务系统网址</string>
+    <string name="open_url_button">打开网页去登录</string>
+    <string name="section_search_title">方式二 · 只知道学校名称</string>
+    <string name="section_search_desc">输入学校名称，软件会在内置浏览器里搜索并列出候选链接，你确认后再进入。</string>
+    <string name="search_hint">学校名称，如 贵州大学</string>
+    <string name="search_button">搜索教务系统入口</string>
+    <string name="refresh">刷新</string>
+    <string name="logout">退出登录</string>
+    <string name="week_prefix">第</string>
+    <string name="week_suffix">周</string>
+</resources>
