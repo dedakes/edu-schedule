@@ -1,16 +1,95 @@
+# v2.1.0 修复版本说明（2026-12-11）
+
+- 应用包名：`com.gyu.schedule`，versionCode **14**、versionName **2.1.0**（从这一版起版本号正常递增，文件名不再加 `-1/-2`）
+- 产物：`课表助手-v2.1.0.apk`（39.17 MB，debug 签名，SHA-256 `063BF1CE…95158F25`）
+- 修的问题：在内置浏览器里输完学号密码、点「登录」后**毫无反应**，既不进课表页也不报错。
+
+原因有三处，都在 `web/WebLoginActivity.kt`：
+
+1. **登录成功只认页面文字，而多数教务系统登录后跳的是框架页**（如 `/jsxsd/framework/xsMain.jsp`），
+   主体文档没有正文，「退出系统 / 注销」这些字在子 frame 里，`document.body.innerText` 取不到，
+   于是永远判定「没登录」。现在改成先看 URL 特征（`/framework/`、`xsMain`、`index_initMenu`、`/xtgl/index`、`main.jsp`），
+   再扫子 frame 的正文，判定不再依赖单一页面文字。
+2. **账号密码只在「用户点一下」的瞬间读**：表单若是脚本直接 `submit()`、或密码框在提交时被立即清空，就抓不到，
+   而 `tryComplete()` 要求「已登录 + 账号 + 密码」三者齐全才往下走，缺一个就静默什么都不做——正是「点了没反应」。
+   现在改成页面加载完起每 700ms 轮询一次登录框（含 iframe），只要两个框都有值就回传，不依赖点击时机。
+3. **兜底**：进入课表页后 5 秒内仍没读到账号密码，弹出「补充账号密码」对话框，填一次即加密保存并进入，
+   保证任何学校页面结构下都不会卡死。
+
+其余不变：账号密码仍只存本机（AES-256）、退出登录即清空、更新检查读取 GitHub latest。
+
+> 已发布：<https://github.com/dedakes/edu-schedule/releases/tag/v2.1.0>
+> 资产 `course-schedule-v2.1.0.apk` 与 `source-v2.1.0.zip`。
+> **v2.0.9-2 因存在本次修复的致命问题，已从 Releases 撑下，不作为历史版本保留。**
+
+---
+
+# v2.0.9-2 功能迭代说明（2026-12-11）
+
+- 应用包名：`com.gyu.schedule`，versionCode **13**、versionName **2.0.9**（不升版本号，文件名加 `-2`）
+- 产物：`课表助手-v2.0.9-2.apk`（39.17 MB，debug 签名，SHA-256 `982B98AD…7C1413C1`）
+- 本次新增：
+
+1. **自动检查更新**（`net/UpdateChecker.kt`）
+   - 读取公开仓库 `dedakes/edu-schedule` 的 latest release（`api.github.com`，免登录，只读版本号）；
+   - tag 形如 `v2.0.9-2`，先比主版本再比修订号；App 当前版本 = `versionName` + `UpdateChecker.CURRENT_REVISION`；
+   - 进入课表页时静默检查，6 小时内不重复；失败不打扰用户。
+2. **更新提示与直链**（`util/UpdateDialog.kt`）
+   - 弹窗给出新版本号、更新说明、安装包大小和 GitHub 直链，按钮「立即更新 / 复制直链 / 以后再说」；
+   - 「以后再说」只对这个版本生效，下个版本继续提示。
+3. **应用内下载并安装**
+   - OkHttp 流式下载 apk 到 `cache/update/`，带百分比进度、可取消；已下完的包复用，不重复下 40MB；
+   - 通过 `FileProvider` 交给系统安装器，清单新增 `REQUEST_INSTALL_PACKAGES`；
+     首次会引导去系统设置打开「允许安装未知应用」。
+4. **设置页新增「版本更新」区**：显示当前版本、上次检查时间，提供手动「检查更新（GitHub 发布页）」，
+   版本行也改为显示 `versionName + 修订号 + versionCode`。
+
+> 前提：GitHub 仓库需为 public（私有时 API 返回 404，App 会提示「更新源暂时不可用」），
+> 并在 Releases 里发布 tag `v2.0.9-2`、上传 `课表助手-v2.0.9-2.apk`，自动更新才能取到新版本。
+
+---
+
+> 已发布：仓库 `dedakes/edu-schedule` 已改为 public，本版 Release 位于
+> <https://github.com/dedakes/edu-schedule/releases/tag/v2.0.9-2>，
+> 资产 `course-schedule-v2.0.9-2.apk`（与本地 `课表助手-v2.0.9-2.apk` 同一文件，SHA-256 `982B98AD…7C1413C1`）
+> 与 `source-v2.0.9-2.zip`。GitHub 会剥掉附件名里的中文，上传后需在编辑页改名。
+
+---
+
+# v2.0.9-1 功能迭代说明（2026-12-11）
+
+- 应用包名：`com.gyu.schedule`，versionCode **13**、versionName **2.0.9**（按要求不升版本号，只在文件名后加 `-1` 区分）
+- 产物：`课表助手-v2.0.9-1.apk`（39.17 MB，debug 签名，可与 v2.0.9 覆盖安装）
+- 与 v2.0.9 的差异：
+
+1. **去掉写死的学校网址**：`JwxtSession` 不再有 `BASE` 常量，根地址改为 `Prefs.getBaseUrl()`，登录页写入、退出登录清除；Cookie 域也跟随实际地址。
+2. **新增内置浏览器登录**（`web/WebLoginActivity.kt`）：
+   - 输入教务系统网址 → 直接在 WebView 里打开；
+   - 输入学校名称 → 必应搜索 → 抓取站外链接 → 弹窗列出候选（按「教务/jwxt/edu.cn」打分排序）→ 用户确认后进入；
+   - 页面加载完注入脚本，在用户提交登录表单时读出学号密码，经 `CourseBridge.onCredential` 交回原生层；
+   - 页面出现「退出系统/注销/安全退出」即判定登录成功，把账号密码（加密）、Cookie、学校根地址写入本地，随后进入课表页。
+3. **登录页改版**：去掉直接输入学号密码的输入框，只保留「填网址」「搜学校名称」两条路。
+4. **退出登录清理更彻底**：新增 `Prefs.clearLogin()` 与 `web/WebSession.clear()`，清账号、密码、会话 Cookie、课表缓存、课表地址、当前周，以及 WebView 的 Cookie/localStorage/缓存；下次进入必须重新登录。
+5. **协议升级到版本 2**：正文改为通用学校表述，并明确「登录时读取你在教务系统登录页填写的学号密码，仅存本机、不上传、退出即清」。
+6. 清单增加 `android:usesCleartextTraffic="true"`（部分学校教务系统仍是 http），新增 `WebLoginActivity` 注册。
+
+> 构建备注：版本号未变，Android 端同 versionCode 覆盖安装即可；上架或分发时用文件名 `-1` 区分。
+
+---
+
 # v2.0.9 稳定版本发布说明
 
 - 应用包名：`com.gyu.schedule`
 - versionCode：13
 - versionName：2.0.9
-- 定位：面向可通过互联网访问的强智 jsxsd 教务系统的高校课表 App；**完全自包含、无后端**，登录、验证码识别、课表解析全部打包在 App 内。
+- 定位：贵阳学院（gyu.edu.cn）强智 jsxsd 教务系统课表 App；**完全自包含、无后端**，登录、验证码识别、课表解析全部打包在 App 内。
 - 本版作为长期保存的稳定基线，源码与安装包一并归档。
 
 ## 一、这一版包含什么
 
 ### 端上直连（v2.0.0 起）
 - OkHttp + 本地 CookieJar 维持教务系统会话，会话加密存储；
-- 验证码图片端上离线识别（ONNX Runtime Android + ddddocr 模型），识别失败时弹图让人工补输一次；
+- 验证码图片端上离线识别（ONNX Runtime Android + ddddocr 模型），识别失败时弹图让人工输一次；
 - jsoup 解析课表表格，本地比对变更并弹提示条 / 通知；WorkManager 后台定时检查。
 
 ### 读「培养管理 → 我的课表 → 学期理论课表」（v2.0.7–2.0.8）
@@ -70,7 +149,7 @@ cd D:\Users\Yu\桌面\课表项目\android
 
 ## 五、发布归档清单（GitHub）
 
-- 建议仓库名：`edu-schedule`（默认私有，确认后再公开）；
+- 建议仓库名：`gyu-schedule`（默认私有，确认后再公开）；
 - 打标签：`v2.0.9`；
 - Release 附件：`课表助手-v2.0.9.apk`（41,056,338 字节，versionCode 13 / versionName 2.0.9，debug 签名）；
 - 源码快照：本目录排除构建产物后的 zip（`课表助手-v2.0.9-source.zip`）。
@@ -91,7 +170,7 @@ cd D:\Users\Yu\桌面\课表项目\android
 
 网页方式（不依赖 git）：
 1. 解压发布包；
-2. 新建仓库 `edu-schedule`，先保持私有；
+2. 新建仓库 `gyu-schedule`，先保持私有；
 3. Add file → upload files，上传 `android/`、`backend/`、`README.md`、`RELEASE_NOTES.md`、`.gitignore`，提交；跳过 `debug.jks`；
 4. Releases → Draft a new release：tag `v2.0.9`，标题 `v2.0.9`，说明可粘贴本文件第一、二节；附件上传 `课表助手-v2.0.9.apk`；
 5. 核对无误后再把仓库转为公开。
