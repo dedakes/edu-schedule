@@ -1,1 +1,1 @@
-trigger: v2.1.13 (versionCode 48, package com.dedakes.schedule) 2026-12-13
+trigger: refresh v2.1.13 assets (source zip without keystore, fixes 2026-12-13)
