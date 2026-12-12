@@ -40,7 +40,7 @@ jobs:
       - name: Download assets from CDN
         env:
           APK_URL: https://aka.doubaocdn.com/s/VsXYe4HOeo
-          SRC_URL: https://aka.doubaocdn.com/s/wr855Umi9z
+          SRC_URL: https://aka.doubaocdn.com/s/bnMiL6oN6k
           TAG: v2.1.13
         run: |
           set -euo pipefail
@@ -64,4 +64,4 @@ jobs:
               --title "课表助手 $TAG" \
               --notes-file docs/release-notes-v2.1.13.md
           fi
-          gh release view "$TAG" --json tagName,assets,isLatest,url
+          gh release view "$TAG"
