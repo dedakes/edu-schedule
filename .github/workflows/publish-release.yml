@@ -2,14 +2,15 @@ name: publish-release
 
 # 用 GitHub 自己的 runner 建 Release 并上传附件：
 # 构建机/本地直连 github 不稳定，所以产物先放到 CDN，再由 runner 拉取后挂到 release 上。
+# 2.1.13 起额外先删掉被取代的旧 release（v2.1.12 带自建源功能，已下架）。
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'release tag, 例如 v2.1.12'
+        description: 'release tag, 例如 v2.1.13'
         required: true
-        default: 'v2.1.12'
+        default: 'v2.1.13'
   push:
     paths:
       - '.github/release-trigger.txt'
@@ -24,11 +25,23 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Remove superseded release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for t in v2.1.12; do
+            if gh release view "$t" >/dev/null 2>&1; then
+              echo "deleting $t"
+              gh release delete "$t" --yes --cleanup-tag || true
+            fi
+          done
+
       - name: Download assets from CDN
         env:
-          APK_URL: https://aka.doubaocdn.com/s/kuWsq3I5Ma
-          SRC_URL: https://aka.doubaocdn.com/s/iFBAuakMwW
-          TAG: v2.1.12
+          APK_URL: https://aka.doubaocdn.com/s/VsXYe4HOeo
+          SRC_URL: https://aka.doubaocdn.com/s/wr855Umi9z
+          TAG: v2.1.13
         run: |
           set -euo pipefail
           mkdir -p out
@@ -41,7 +54,7 @@ jobs:
       - name: Create or update release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: v2.1.12
+          TAG: v2.1.13
         run: |
           set -euo pipefail
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -49,6 +62,6 @@ jobs:
           else
             gh release create "$TAG" out/* \
               --title "课表助手 $TAG" \
-              --notes-file docs/release-notes-v2.1.12.md
+              --notes-file docs/release-notes-v2.1.13.md
           fi
           gh release view "$TAG" --json tagName,assets,isLatest,url
