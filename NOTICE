@@ -1,0 +1,20 @@
+课表助手 (CourseSchedule)
+Copyright 2026 dedakes
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+---
+
+本产品包含或依赖以下第三方组件，其版权与许可归各自作者所有：
+
+1. OkHttp — Copyright Square, Inc. — Apache License 2.0
+2. jsoup — Copyright Jonathan Hedley — MIT License
+3. ONNX Runtime — Copyright Microsoft Corporation — MIT License
+4. AndroidX / Jetpack — Copyright The Android Open Source Project — Apache License 2.0
+5. Material Components for Android — Copyright The Android Open Source Project — Apache License 2.0
+6. Kotlin / kotlinx.coroutines — Copyright JetBrains s.r.o. — Apache License 2.0
+7. 验证码识别 ONNX 模型 — 由 ddddocr（Copyright sml2h3）导出的模型，MIT License；模型文件随本项目一同分发，版权归原作者。
+
+---
+
+本项目与任何高校、教务系统服务商均无隶属或合作关系；文中出现的系统名称仅用于说明兼容性，相关商标归其权利人所有。
