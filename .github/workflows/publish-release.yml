@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'release tag, 例如 v2.1.10'
+        description: 'release tag, 例如 v2.1.11'
         required: true
-        default: 'v2.1.10'
+        default: 'v2.1.11'
   push:
     paths:
       - '.github/release-trigger.txt'
@@ -26,9 +26,9 @@ jobs:
 
       - name: Download assets from CDN
         env:
-          APK_URL: https://aka.doubaocdn.com/s/7rpdfWUlM5
-          SRC_URL: https://aka.doubaocdn.com/s/fx4FQrgU8T
-          TAG: v2.1.10
+          APK_URL: https://aka.doubaocdn.com/s/gZ1pbSdUoU
+          SRC_URL: https://aka.doubaocdn.com/s/06uI7QWVPT
+          TAG: v2.1.11
         run: |
           set -euo pipefail
           mkdir -p out
@@ -41,7 +41,7 @@ jobs:
       - name: Create or update release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: v2.1.10
+          TAG: v2.1.11
         run: |
           set -euo pipefail
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -49,6 +49,6 @@ jobs:
           else
             gh release create "$TAG" out/* \
               --title "课表助手 $TAG" \
-              --notes-file docs/release-notes-v2.1.10.md
+              --notes-file docs/release-notes-v2.1.11.md
           fi
           gh release view "$TAG" --json tagName,assets,isLatest,url
