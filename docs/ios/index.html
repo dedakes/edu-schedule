@@ -12,10 +12,12 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="theme-color" content="#F4F6FA" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0E1117" media="(prefers-color-scheme: dark)">
-<link rel="apple-touch-icon" href="icons/icon.svg">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/app.css?v=1.4.0">
+<link rel="stylesheet" href="css/sync.css?v=1.4.0">
+<link rel="stylesheet" href="css/capture.css?v=1.4.0">
 </head>
 <body>
 <div class="app">
@@ -25,7 +27,13 @@
       <span class="week-title" id="weekTitle">第 1 周</span>
       <span class="week-range" id="weekRange">未设开学日期</span>
     </button>
-    <button class="ghost-btn" id="todayBtn" type="button">今天</button>
+    <div class="appbar-actions">
+      <button class="sync-chip" id="syncChip" type="button" aria-live="polite">
+        <svg class="sync-chip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a8 8 0 1 0-2.6 5.9"></path><path d="M20 5v6h-6"></path></svg>
+        <span class="sync-chip-text" id="syncChipText">同步</span>
+      </button>
+      <button class="ghost-btn" id="todayBtn" type="button">今天</button>
+    </div>
   </header>
 
   <div class="install-tip" id="installTip" hidden>
@@ -49,12 +57,14 @@
         </svg>
       </div>
       <h2>还没有课表</h2>
-      <p>从安卓版「三个点 → 导出日历」拿到 .ics，发到这台 iPhone 后导入；也可以手动加、或先看示例。</p>
+      <p>点「抓课表」：登录学校教务系统，把课表页全选拷贝，回来粘贴就行。也可以导文件或手动加。</p>
       <div class="empty-actions">
-        <button class="btn primary" type="button" id="emptyImport">导入 .ics</button>
+        <button class="btn primary" type="button" id="emptyCapture">抓课表</button>
+        <button class="btn" type="button" id="emptyImport">导入 .ics</button>
         <button class="btn" type="button" id="emptyAdd">手动添加</button>
-        <button class="btn ghost" type="button" id="emptyDemo">看看示例课表</button>
+        <button class="btn ghost" type="button" id="emptyDemo">看看示例</button>
       </div>
+      <p class="hint empty-hint">同班同学已经做好课表？让他发你「分享链接」，打开就能一键导入。</p>
     </div>
   </main>
 
@@ -93,6 +103,11 @@
         <input id="setSections" type="number" inputmode="numeric" min="8" max="16">
       </label>
       <p class="hint" id="timetablePreview"></p>
+      <details class="periods" id="periodsBox">
+        <summary>逐节微调（改某一节，后面的节次自动顺延）</summary>
+        <div class="period-list" id="periodList"></div>
+        <button class="btn ghost period-reset" type="button" id="timetableReset">恢复默认作息</button>
+      </details>
     </section>
 
     <section class="panel">
@@ -111,10 +126,36 @@
       </label>
     </section>
 
+    <section class="panel" id="panelJwxt">
+      <h2>教务系统</h2>
+      <p class="hint">填一次网址和账号，以后点「同步」就能自动跳去登录页，学号密码帮你填好。账号密码用 AES 加密后存在这台手机上，不会上传。</p>
+      <label class="field">
+        <span>学校教务系统网址</span>
+        <input id="syncUrl" type="text" placeholder="jwxt.example.edu.cn/jsxsd/" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+      <div class="field-row">
+        <label class="field">
+          <span>学号</span>
+          <input id="syncUser" type="text" autocomplete="username" autocapitalize="off" spellcheck="false">
+        </label>
+        <label class="field">
+          <span>密码</span>
+          <input id="syncPass" type="password" autocomplete="current-password">
+        </label>
+      </div>
+      <div class="btn-row">
+        <button class="btn primary" type="button" id="syncBtn">去登录页抓课</button>
+        <button class="btn ghost" type="button" id="syncForget">清除账号</button>
+      </div>
+      <p class="hint" id="syncStatus">还没设置</p>
+    </section>
+
     <section class="panel">
       <h2>数据</h2>
       <button class="list-btn" type="button" id="btnImportIcs">从 .ics 导入（安卓版导出的日历）</button>
       <button class="list-btn" type="button" id="btnImportJson">从 JSON 备份导入</button>
+      <button class="list-btn" type="button" id="btnShare">分享课表给同学（生成链接）</button>
+      <button class="list-btn" type="button" id="btnImportShare">粘贴同学的分享链接</button>
       <button class="list-btn" type="button" id="btnExportIcs">导出 .ics 到系统日历</button>
       <button class="list-btn" type="button" id="btnExportJson">导出 JSON 备份</button>
       <button class="list-btn danger" type="button" id="btnClear">清空本机数据</button>
@@ -123,9 +164,9 @@
 
     <section class="panel about">
       <h2>关于</h2>
-      <p class="about-title">课表助手 · iOS 网页版 1.0.0</p>
-      <p class="hint">和安卓版共用一套数据：安卓版导出 .ics，在这里导入；这里导出的 .ics 又能导进系统日历，上课前 15 分钟自动提醒。</p>
-      <p class="hint">网页版不直接登录教务系统（浏览器跨域限制），抓课表仍在安卓版里做，抓完导过来即可。</p>
+      <p class="about-title">课表助手 · 网页版 1.4.0</p>
+      <p class="hint">和安卓版共用一套数据：可从课表页粘贴抓课、用分享链接互传、导入安卓版导出的 .ics；导出的 .ics 又能进系统日历，上课前 15 分钟自动提醒。</p>
+      <p class="hint">学号密码用 AES-GCM 加密后存在本机，密钥也在本机且导不出来。网页不会替你去登录学校系统，也不会把课表上传到任何服务器。</p>
     </section>
   </main>
 
@@ -150,7 +191,10 @@
 <input type="file" id="fileIcs" accept=".ics,text/calendar" hidden>
 <input type="file" id="fileJson" accept=".json,application/json,text/plain" hidden>
 
-<script src="js/core.js"></script>
-<script src="js/app.js"></script>
+<script src="js/core.js?v=1.4.0"></script>
+<script src="js/crypto.js?v=1.4.0"></script>
+<script src="js/capture.js?v=1.4.0"></script>
+<script src="js/app.js?v=1.4.0"></script>
+<script src="js/sync.js?v=1.4.0"></script>
 </body>
 </html>
