@@ -525,7 +525,35 @@
     if (rowCount > 2) {
       parts.push('第' + rowCount + '节 ' + K.minuteText(K.sectionStart(s, rowCount)) + '-' + K.minuteText(K.sectionEnd(s, rowCount)));
     }
-    $('timetablePreview').textContent = parts.join(' · ');
+    $('timetablePreview').textContent = parts.join(' · ') +
+      (s.custom ? '（已逐节微调）' : '');
+
+    renderPeriods();
+
+    if (window.KSAppSync) window.KSAppSync.render();
+  }
+
+  /** 逐节微调列表：只画到当前显示的行数，改一节后面的自动顺延。 */
+  function renderPeriods() {
+    var box = $('periodList');
+    if (!box) return;
+    var s = data.settings;
+    var n = rows();
+    var html = '';
+    for (var k = 1; k <= n; k++) {
+      var baseStart = s.firstStart + (k - 1) * (s.lesson + s.break);
+      var tweaked = s.custom && K.sectionStart(s, k) !== baseStart;
+      html += '<div class="period-row' + (tweaked ? ' tweaked' : '') + '" data-k="' + k + '">' +
+        '<span class="period-no">第 ' + k + ' 节</span>' +
+        '<input class="period-start" type="time" step="60" value="' +
+        K.minuteText(K.sectionStart(s, k)) + '" aria-label="第 ' + k + ' 节开始">' +
+        '<input class="period-len" type="number" inputmode="numeric" min="10" max="240" step="5" value="' +
+        K.sectionLength(s, k) + '" aria-label="第 ' + k + ' 节时长（分钟）">' +
+        '<span class="period-unit">分</span>' +
+        '<button class="period-clear" type="button" data-k="' + k + '" aria-label="第 ' + k + ' 节恢复默认">↺</button>' +
+        '</div>';
+    }
+    box.innerHTML = html;
   }
 
   function bindSettings() {
@@ -556,28 +584,71 @@
         this.value = K.minuteText(data.settings.firstStart);
         return;
       }
-      data.settings.firstStart = K.clamp(Number(m[1]) * 60 + Number(m[2]), 0, 1439);
+      if (!confirmDropCustom()) { renderSettings(); return; }
+      K.applyBatch(data.settings, { firstStart: Number(m[1]) * 60 + Number(m[2]) });
       this.value = K.minuteText(data.settings.firstStart);
       afterTimetableChange();
     });
 
     $('setLesson').addEventListener('change', function () {
-      data.settings.lesson = K.clamp(this.value, 10, 120);
+      if (!confirmDropCustom()) { renderSettings(); return; }
+      K.applyBatch(data.settings, { lesson: this.value });
       this.value = data.settings.lesson;
       afterTimetableChange();
     });
 
     $('setBreak').addEventListener('change', function () {
-      data.settings.break = K.clamp(this.value, 0, 40);
+      if (!confirmDropCustom()) { renderSettings(); return; }
+      K.applyBatch(data.settings, { break: this.value });
       this.value = data.settings.break;
       afterTimetableChange();
     });
 
     $('setSections').addEventListener('change', function () {
-      data.settings.sections = K.clamp(this.value, 8, 16);
+      if (!confirmDropCustom()) { renderSettings(); return; }
+      K.applyBatch(data.settings, { sections: this.value });
       this.value = data.settings.sections;
       afterTimetableChange();
     });
+
+    var periodList = $('periodList');
+    if (periodList) {
+      periodList.addEventListener('change', function (e) {
+        var row = e.target.closest('.period-row');
+        if (!row) return;
+        var k = Number(row.dataset.k);
+        var s = data.settings;
+        if (e.target.classList.contains('period-start')) {
+          var m = /^(\d{1,2}):(\d{2})$/.exec(e.target.value);
+          if (!m) { renderPeriods(); return; }
+          K.setSectionStart(s, k, Number(m[1]) * 60 + Number(m[2]));
+        } else if (e.target.classList.contains('period-len')) {
+          var len = K.clamp(e.target.value, 10, 240);
+          K.applySection(s, k, K.sectionStart(s, k), len);
+        }
+        afterTimetableChange();
+      });
+
+      periodList.addEventListener('click', function (e) {
+        var btn = e.target.closest('.period-clear');
+        if (!btn) return;
+        var k = Number(btn.dataset.k);
+        var s = data.settings;
+        var expect = s.firstStart + (k - 1) * (s.lesson + s.break);
+        K.applySection(s, k, expect, s.lesson);
+        afterTimetableChange();
+        toast('第 ' + k + ' 节已恢复默认');
+      });
+    }
+
+    var resetBtn = $('timetableReset');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', function () {
+        K.resetTimetable(data.settings);
+        afterTimetableChange();
+        toast('整张作息表已恢复默认');
+      });
+    }
 
     $('setHideWeekend').addEventListener('change', function () {
       data.settings.hideWeekend = this.checked;
@@ -596,6 +667,12 @@
     save();
     renderSettings();
     renderBoard();
+  }
+
+  /** 改批量参数会清掉逐节微调，先问一句。 */
+  function confirmDropCustom() {
+    if (!data.settings.custom) return true;
+    return window.confirm('改成批量设置会清掉已做过的逐节微调，继续？');
   }
 
   // ---------------------------------------------------------------- 导入导出
@@ -728,6 +805,7 @@
 
   function clearAll() {
     if (!window.confirm('清空这台设备上的课表和设置？建议先导出 JSON 备份。')) return;
+    if (window.KSCapture) window.KSCapture.close();
     data = K.normalize(null);
     state.week = null;
     save();
@@ -743,7 +821,23 @@
     $('btnExportJson').addEventListener('click', exportJson);
     $('btnClear').addEventListener('click', clearAll);
 
+    var btnShare = $('btnShare');
+    if (btnShare) {
+      btnShare.addEventListener('click', function () {
+        if (window.KSCapture) window.KSCapture.share();
+      });
+    }
+    var btnImportShare = $('btnImportShare');
+    if (btnImportShare) {
+      btnImportShare.addEventListener('click', function () {
+        if (window.KSCapture) window.KSCapture.importShare();
+      });
+    }
+
     $('emptyImport').addEventListener('click', function () { $('fileIcs').click(); });
+    $('emptyCapture').addEventListener('click', function () {
+      if (window.KSCapture) window.KSCapture.open();
+    });
     $('emptyAdd').addEventListener('click', function () { openEditor(null); });
     $('emptyDemo').addEventListener('click', loadDemo);
 
@@ -906,6 +1000,42 @@
 
   // ---------------------------------------------------------------- 启动
 
+  // 给 sync.js 用的少量入口（不暴露内部状态，只给读写数据与重绘的方法）
+  window.KSApp = {
+    data: function () { return data; },
+    save: save,
+    refresh: function () { state.week = currentWeek(); renderAll(); },
+    toast: toast,
+    setTab: setTab,
+    applyCourses: applyCourses,
+    openManualAdd: function () { openEditor(null); }
+  };
+
+  /** 外部（抓课向导 / 分享导入）把课程写进来，统一走校验和重绘。 */
+  function applyCourses(list, opts) {
+    opts = opts || {};
+    var norm = K.normalize({ courses: list || [] });
+    if (!norm.courses.length) return 0;
+
+    data.courses = norm.courses;
+    if (opts.termLabel) data.meta.termLabel = String(opts.termLabel);
+    if (opts.termStart) data.meta.termStart = String(opts.termStart);
+    if (opts.currentWeek > 0 && !data.meta.termStart) {
+      data.meta.termStart = K.dateStr(
+        K.addDays(K.mondayOf(new Date()), -(opts.currentWeek - 1) * 7)
+      );
+    }
+    if (opts.settings) {
+      var merged = K.normalize({ settings: opts.settings, courses: [] });
+      if (merged.settings) data.settings = merged.settings;
+    }
+    state.week = null;
+    save();
+    renderAll();
+    if (state.tab === 'settings') renderSettings();
+    return data.courses.length;
+  }
+
   function init() {
     bindChrome();
     bindSettings();
@@ -917,6 +1047,19 @@
     renderAll();
     maybeShowInstallTip();
     registerServiceWorker();
+
+    // 分享链接带 #k= 进来 → 问要不要导入
+    if (window.KSCapture) {
+      var hadShare = /#k=/.test(location.hash || '');
+      window.KSCapture.consumeShareHash();
+
+      // 上次点了「打开教务系统」跳走，回来接着抓
+      var pending = false;
+      try { pending = sessionStorage.getItem('keschedule.capture.pending') === '1'; } catch (e) { /* 忽略 */ }
+      if (pending && !hadShare) {
+        setTimeout(function () { window.KSCapture.open(); }, 400);
+      }
+    }
 
     setInterval(tick, 60000);
     document.addEventListener('visibilitychange', function () {
