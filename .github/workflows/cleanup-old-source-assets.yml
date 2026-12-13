@@ -1,0 +1,36 @@
+name: cleanup-old-source-assets
+
+# 一次性维护用：删掉旧 Release 里的 source-*.zip。
+# 那些包是 2.1.0~2.1.11 时期的，里面含 app/keystore/debug.jks（密码 android），
+# 公开下载等于把签名密钥发出去；APK 保留不动，不影响已装用户升级。
+
+on:
+  push:
+    paths:
+      - '.github/asset-clean-trigger.txt'
+
+permissions:
+  contents: write
+
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Delete legacy source assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          for t in v2.1.11 v2.1.10 v2.1.5 v2.1.0 v2.0.9; do
+            i=1
+            while :; do
+              asset=$(gh release view "$t" --json assets --jq '.assets[] | .name' 2>/dev/null | grep -i '\.zip$' | sed -n "${i}p")
+              [ -z "$asset" ] && break
+              echo "deleting $t / $asset"
+              gh release delete-asset "$t" "$asset" --yes || true
+            done
+          done
+          echo done
