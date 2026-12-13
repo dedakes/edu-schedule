@@ -67,6 +67,8 @@
 
 ## 二次开发
 
+源码不放在仓库里（仓库副本会过期），请到 Releases 下载 `source-v2.1.13.zip`，解压出来的 `android/` 就是完整工程（不含签名密钥，已附 LICENSE / NOTICE）。
+
 - 改解析规则：`app/src/main/java/com/dedakes/schedule/parse/`；
 - 改抓取链路：`capture/`（后台 WebView + 注入脚本）与 `net/`；
 - 改界面：`ui/`，按页面分目录；
