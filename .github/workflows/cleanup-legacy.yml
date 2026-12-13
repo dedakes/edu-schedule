@@ -1,0 +1,40 @@
+name: cleanup-legacy
+
+# 一次性维护用：删掉仓库里 v2.1.0 时期的旧源码目录 android/（路径还是 com/gyu/...）。
+# 现在的源码只随 Release 附件 source-*.zip 发布，仓库里不再放会过时的源码副本。
+
+on:
+  push:
+    paths:
+      - '.github/cleanup-trigger.txt'
+
+permissions:
+  contents: write
+
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Remove legacy source tree
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if [ -d android ]; then
+            git rm -r --quiet android
+            echo 'removed android/'
+          else
+            echo 'android/ already absent'
+          fi
+          if [ -f .github/cleanup-trigger.txt ]; then
+            git rm -f --quiet .github/cleanup-trigger.txt
+          fi
+          if git diff --cached --quiet; then
+            echo 'nothing to commit'
+          else
+            git commit -m 'chore: 删除旧源码目录，源码以 Release 附件为准'
+            git push
+          fi
