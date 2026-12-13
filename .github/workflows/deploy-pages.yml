@@ -1,14 +1,9 @@
-name: Deploy iOS web to Pages
+name: Deploy iOS web to Pages (manual)
 
-# 把 docs/ 目录发布成 GitHub Pages 站点（课表助手 iOS 网页版）。
-# 首次运行会尝试自动开启 Pages（enablement: true），之后每次推 main 自动重新发布。
+# 备用方案：如果 Pages 的 Source 选了「GitHub Actions」，可以手动跑这个工作流发布 docs/。
+# 默认推荐用 Settings → Pages → Deploy from a branch + main / docs，不需要这个工作流。
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'docs/**'
-      - '.github/workflows/deploy-pages.yml'
   workflow_dispatch:
 
 permissions:
@@ -32,8 +27,6 @@ jobs:
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
