@@ -1,0 +1,101 @@
+/* 课表助手 · 同步按钮（1.4.0）
+   面板样式沿用旧版，抓课向导已迁到 capture.css。 */
+
+.appbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.sync-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px 0 9px;
+  border: 1px solid rgba(0, 0, 0, .08);
+  border-radius: 16px;
+  background: #fff;
+  color: #1d2129;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+
+.sync-chip-icon {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sync-chip[data-state="busy"] { color: #1668dc; border-color: rgba(22, 104, 220, .3); }
+.sync-chip[data-state="busy"] .sync-chip-icon { animation: sync-spin .9s linear infinite; }
+.sync-chip[data-state="ok"] { color: #0e9f6e; border-color: rgba(14, 159, 110, .3); background: rgba(14, 159, 110, .08); }
+.sync-chip[data-state="error"] { color: #d4380d; border-color: rgba(212, 56, 13, .32); background: rgba(212, 56, 13, .07); }
+.sync-chip:disabled { opacity: .7; cursor: default; }
+
+@keyframes sync-spin { to { transform: rotate(360deg); } }
+
+/* ---------------------------------------------------------------- 面板 */
+.sync-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 18, 24, .42);
+  z-index: 60;
+}
+
+.sync-panel {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  z-index: 61;
+  width: min(560px, 100%);
+  box-sizing: border-box;
+  transform: translateX(-50%);
+  padding: 20px 18px calc(18px + env(safe-area-inset-bottom));
+  border-radius: 20px 20px 0 0;
+  background: #fff;
+  box-shadow: 0 -8px 32px rgba(15, 18, 24, .18);
+}
+
+.sync-panel h2 {
+  margin: 0 0 6px;
+  font-size: 17px;
+}
+
+.sync-panel-text {
+  margin: 0 0 14px;
+  color: #4e5969;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.sync-panel-text[data-kind="error"] { color: #d4380d; }
+.sync-panel-text[data-kind="ok"] { color: #0e9f6e; }
+
+.sync-panel .captcha-row { margin-bottom: 14px; }
+
+.sync-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sync-panel-actions .btn { flex: 1 1 auto; min-width: 96px; }
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme="auto"] .sync-chip { background: #1b1f27; color: #e5e6eb; border-color: rgba(255, 255, 255, .12); }
+  html[data-theme="auto"] .sync-panel { background: #1b1f27; color: #e5e6eb; }
+  html[data-theme="auto"] .sync-panel-text { color: #a9b1bd; }
+}
+
+html[data-theme="dark"] .sync-chip { background: #1b1f27; color: #e5e6eb; border-color: rgba(255, 255, 255, .12); }
+html[data-theme="dark"] .sync-panel { background: #1b1f27; color: #e5e6eb; }
+html[data-theme="dark"] .sync-panel-text { color: #a9b1bd; }
