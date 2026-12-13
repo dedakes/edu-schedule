@@ -1,0 +1,339 @@
+/* ----------------------------------------------------------------
+   抓课向导 / 分享 / 导入分享（1.4.0）
+   复用 app.css 的配色变量，仅补这一块的结构与排版。
+   ---------------------------------------------------------------- */
+
+body.cap-open { overflow: hidden; }
+
+.cap-view {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
+}
+
+.cap-view[hidden] { display: none; }
+
+.cap-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 50px;
+  flex: none;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.cap-title {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.cap-x {
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  font-size: 17px;
+  color: var(--text-2);
+  background: none;
+  border: 0;
+}
+
+.cap-body {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 16px 16px 24px;
+}
+
+.cap-foot {
+  flex: none;
+  display: flex;
+  gap: 10px;
+  padding: 10px 16px calc(10px + var(--safe-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+
+.cap-foot .btn { flex: 1; }
+
+.cap-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cap-step {
+  display: flex;
+  gap: 12px;
+  padding: 14px;
+  margin-bottom: 12px;
+  background: var(--surface);
+  border-radius: 14px;
+  border: 1px solid var(--line);
+}
+
+.cap-no {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+}
+
+.cap-step-box { flex: 1; min-width: 0; }
+
+.cap-line {
+  margin: 0 0 10px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.cap-line:last-child { margin-bottom: 0; }
+
+.cap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cap-actions .btn {
+  flex: 1 1 auto;
+  padding: 8px 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.cap-input {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  -webkit-appearance: none;
+}
+
+.cap-cred {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--primary);
+  border-radius: 10px;
+  word-break: break-all;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.cap-cred[hidden] { display: none; }
+
+.cap-cred::before {
+  content: '长按下面这行选中复制 → ';
+  font-family: -apple-system, "PingFang SC", sans-serif;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.cap-paste {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 92px;
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  font-family: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  resize: vertical;
+  -webkit-appearance: none;
+}
+
+.cap-paste:focus {
+  border-style: solid;
+  border-color: var(--primary);
+  outline: none;
+}
+
+.cap-share-text {
+  min-height: 130px;
+  font-size: 12px;
+  word-break: break-all;
+  border-style: solid;
+}
+
+.cap-status {
+  margin: 10px 0 0;
+  min-height: 18px;
+}
+
+.cap-status:empty { display: none; }
+
+.cap-preview {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.cap-preview[hidden] { display: none; }
+
+.cap-course {
+  display: grid;
+  grid-template-columns: 82px 1fr;
+  gap: 2px 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.cap-course:last-child { border-bottom: 0; }
+
+.cap-course-when {
+  grid-row: span 2;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary);
+  padding-top: 1px;
+}
+
+.cap-course-main {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cap-course-sub {
+  font-size: 12px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- 逐节微调 */
+
+.periods {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.periods summary {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--primary);
+  cursor: pointer;
+  list-style: none;
+  padding: 4px 0;
+}
+
+.periods summary::-webkit-details-marker { display: none; }
+
+.periods summary::before {
+  content: '▸ ';
+  display: inline-block;
+  transition: transform .15s;
+}
+
+.periods[open] summary::before { transform: rotate(90deg); }
+
+.period-list {
+  margin-top: 8px;
+}
+
+.period-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.period-no {
+  flex: none;
+  width: 46px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.period-row.tweaked .period-no {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.period-start {
+  flex: none;
+  width: 96px;
+  box-sizing: border-box;
+  padding: 7px 8px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  -webkit-appearance: none;
+}
+
+.period-len {
+  flex: none;
+  width: 62px;
+  box-sizing: border-box;
+  padding: 7px 8px;
+  font-size: 14px;
+  text-align: center;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  -webkit-appearance: none;
+}
+
+.period-unit {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.period-clear {
+  margin-left: auto;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  font-size: 14px;
+  color: var(--text-2);
+  background: none;
+  border: 0;
+  border-radius: 8px;
+}
+
+.period-clear:active { background: var(--line); }
+
+.period-reset {
+  width: 100%;
+  margin-top: 10px;
+}
