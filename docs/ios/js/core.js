@@ -1,533 +1,702 @@
-/* 课表助手 · iOS 网页版 —— 核心逻辑
- * 纯函数，不碰 DOM，Node 里也能 require（tests/core.test.js 靠这个跑）。
- * 口径与安卓版保持一致：
- *   - 周次从开学第一周的周一开始，默认 20 周
- *   - 一节课 = 时间区间 [start, start+lesson)，节间休息 break
- *   - 导出的 .ics 用浮动时间（没 Z、没 TZID），一周一个 VEVENT，带 -PT15M 提醒
+/*
+ * 课表助手 · iOS 网页版 —— 纯逻辑层
+ *
+ * 这里只放不碰 DOM 的函数：日期/周次换算、周次文本解析、ICS 读写、课表排版。
+ * 浏览器里挂到 window.KSCore，Node 里可以 require 出来跑 tests/core.test.js。
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.KSCore = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.KSCore = factory();
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  var DAY_NAMES = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-  var DAY_SHORT = ['一', '二', '三', '四', '五', '六', '日'];
-  var WEEKDAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
+  var DAY_LABEL = ['一', '二', '三', '四', '五', '六', '日'];
+  var MAX_WEEK = 25;
+  var MIN_SECTIONS = 8;
+  var MAX_SECTIONS = 16;
 
-  /* ------------------------------------------------------------ 日期 */
+  // ---------------------------------------------------------------- 基础工具
 
-  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
-
-  /** 'YYYY-MM-DD' -> 本地 0 点的 Date；非法返回 null */
-  function parseDate(s) {
-    if (!s || typeof s !== 'string') return null;
-    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim());
-    if (!m) return null;
-    var y = +m[1], mo = +m[2], d = +m[3];
-    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
-    var dt = new Date(y, mo - 1, d);
-    if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
-    return dt;
+  function pad2(n) {
+    return (n < 10 ? '0' : '') + n;
   }
 
-  function fmtDate(dt) {
-    return dt.getFullYear() + '-' + pad2(dt.getMonth() + 1) + '-' + pad2(dt.getDate());
+  function clamp(n, lo, hi) {
+    n = Number(n);
+    if (!isFinite(n)) return lo;
+    return Math.min(hi, Math.max(lo, Math.round(n)));
   }
-
-  function startOfDay(dt) {
-    return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
-  }
-
-  function addDays(dt, n) {
-    var d = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
-    d.setDate(d.getDate() + n);
-    return d;
-  }
-
-  /** 返回所在周的周一（周一为一周第一天） */
-  function mondayOf(dt) {
-    var d = startOfDay(dt);
-    var dow = (d.getDay() + 6) % 7; // 周一=0
-    return addDays(d, -dow);
-  }
-
-  /** 两个日期相差多少整天（b - a） */
-  function diffDays(a, b) {
-    var ms = startOfDay(b) - startOfDay(a);
-    return Math.round(ms / 86400000);
-  }
-
-  /** 当前是第几周（1 起）；未设开学日期返回 null */
-  function weekOf(termStart, now) {
-    var s = typeof termStart === 'string' ? parseDate(termStart) : termStart;
-    if (!s) return null;
-    var base = mondayOf(s);
-    var days = diffDays(base, now || new Date());
-    return Math.floor(days / 7) + 1;
-  }
-
-  /** 某周某天（周一=1）的日期 */
-  function dateOf(termStart, week, day) {
-    var s = typeof termStart === 'string' ? parseDate(termStart) : termStart;
-    if (!s) return null;
-    return addDays(mondayOf(s), (week - 1) * 7 + (day - 1));
-  }
-
-  /* ------------------------------------------------------------ 作息 */
-
-  function parseHM(s) {
-    var m = /^(\d{1,2}):(\d{2})$/.exec(s || '');
-    if (!m) return 8 * 60;
-    return (+m[1]) * 60 + (+m[2]);
-  }
-
-  function fmtHM(minutes) {
-    var m = ((minutes % 1440) + 1440) % 1440;
-    return pad2(Math.floor(m / 60)) + ':' + pad2(m % 60);
-  }
-
-  /** 第 n 节（1 起）的开始分钟数 */
-  function sectionStart(tt, n) {
-    var first = parseHM(tt.firstStart);
-    var lesson = +tt.lesson || 45;
-    var brk = +tt.brk || 0;
-    return first + (n - 1) * (lesson + brk);
-  }
-
-  function sectionEnd(tt, n) {
-    return sectionStart(tt, n) + (+tt.lesson || 45);
-  }
-
-  /** 一整天上完的分钟数（从 00:00 起） */
-  function dayEndMinutes(tt) {
-    return sectionEnd(tt, +tt.sections || 12);
-  }
-
-  /* ------------------------------------------------------------ 周次文本 */
-
-  /** '1-16,17,18-20' -> [1..20]；也接受 '1-16周'、'1,3,5'、全角逗号 */
-  function parseWeeks(text) {
-    if (Array.isArray(text)) return text.slice().sort(function (a, b) { return a - b; });
-    if (typeof text !== 'string' || !text.trim()) return [];
-    var set = {};
-    text.replace(/[，、;；\s]+/g, ',').replace(/周/g, '').split(',').forEach(function (part) {
-      if (!part) return;
-      var m = /^(\d+)\s*[-~—]\s*(\d+)$/.exec(part);
-      if (m) {
-        var a = +m[1], b = +m[2];
-        if (a > b) { var t = a; a = b; b = t; }
-        for (var i = a; i <= b && i - a < 60; i++) set[i] = 1;
-        return;
-      }
-      var n = parseInt(part, 10);
-      if (n > 0 && n < 100) set[n] = 1;
-    });
-    return Object.keys(set).map(Number).sort(function (a, b) { return a - b; });
-  }
-
-  /** [1,2,3,5,6,7,8] -> '1-3,5-8' */
-  function generateWeekText(weeks) {
-    var arr = (weeks || []).slice().sort(function (a, b) { return a - b; });
-    var out = [], i = 0;
-    while (i < arr.length) {
-      var j = i;
-      while (j + 1 < arr.length && arr[j + 1] === arr[j] + 1) j++;
-      out.push(j > i ? arr[i] + '-' + arr[j] : '' + arr[i]);
-      i = j + 1;
-    }
-    return out.join(',');
-  }
-
-  /* ------------------------------------------------------------ 课程 */
-
-  function courseOfWeek(c, week) {
-    var ws = c.weeks;
-    if (!ws || !ws.length) return true; // 没写周次 = 每周都上
-    return ws.indexOf(week) >= 0;
-  }
-
-  /** 某周某天（周一=1）的课程，按开始节次排序 */
-  function coursesOf(schedule, week, day) {
-    return (schedule.courses || []).filter(function (c) {
-      return +c.day === day && courseOfWeek(c, week);
-    }).sort(function (a, b) { return (+a.start) - (+b.start); });
-  }
-
-  /**
-   * 同一天内分配列号，处理时间重叠的课程。
-   * 返回 [{course, col, cols}]，cols 是这一簇里共用的列数。
-   */
-  function layoutDay(schedule, week, day) {
-    var list = coursesOf(schedule, week, day);
-    var items = list.map(function (c) {
-      return { course: c, col: 0, cols: 1, _end: (+c.start) + (+c.span || 1) };
-    });
-
-    var cluster = [];
-    var clusterEnd = 0;
-
-    function flush() {
-      if (!cluster.length) return;
-      var cols = 0;
-      cluster.forEach(function (it) { cols = Math.max(cols, it.col + 1); });
-      cluster.forEach(function (it) { it.cols = cols; });
-      cluster = [];
-    }
-
-    items.forEach(function (it) {
-      var start = +it.course.start;
-      if (cluster.length && start >= clusterEnd) flush();
-      // 找同一簇里第一个空着的列
-      var used = {};
-      cluster.forEach(function (o) {
-        if (+o.course.start + (+o.course.span || 1) > start) used[o.col] = 1;
-      });
-      var col = 0;
-      while (used[col]) col++;
-      it.col = col;
-      cluster.push(it);
-      clusterEnd = Math.max(clusterEnd, it._end);
-    });
-    flush();
-
-    return items.map(function (it) {
-      return { course: it.course, col: it.col, cols: it.cols };
-    });
-  }
-
-  /** 稳定色相：同一门课每次都一样 */
-  function hueOf(name) {
-    var s = String(name || '');
-    var h = 0;
-    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
-    // 避开过黄/过绿的区间，保证文字可读
-    return 200 + (h % 110) - 55;
-  }
-
-  /** 网格需要多少行 */
-  function rowsFor(schedule) {
-    var n = +((schedule.timetable || {}).sections) || 12;
-    (schedule.courses || []).forEach(function (c) {
-      var end = (+c.start) + (+c.span || 1) - 1;
-      if (end > n) n = end;
-    });
-    return n;
-  }
-
-  /* ------------------------------------------------------------ 规范化 */
-
-  var DEFAULT_SETTINGS = {
-    termLabel: '',
-    termStart: '',
-    hideWeekend: false,
-    theme: 'auto'
-  };
-
-  var DEFAULT_TIMETABLE = {
-    firstStart: '08:00',
-    lesson: 45,
-    brk: 10,
-    sections: 12
-  };
 
   function uid() {
     return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   }
 
-  /** 把任意来源的数据捏成内部结构；兼容安卓版 Schedule.toJson() */
-  function normalize(raw) {
-    var src = raw && typeof raw === 'object' ? raw : {};
-    var tt = src.timetable || src.timeTable || {};
-    var timetable = {
-      firstStart: tt.firstStart || tt.startTime || DEFAULT_TIMETABLE.firstStart,
-      lesson: +(tt.lesson || tt.lessonMinutes || DEFAULT_TIMETABLE.lesson),
-      brk: +(tt.brk != null ? tt.brk : (tt.breakMinutes != null ? tt.breakMinutes : DEFAULT_TIMETABLE.brk)),
-      sections: +(tt.sections || tt.dailySections || DEFAULT_TIMETABLE.sections)
-    };
-    if (!/^\d{1,2}:\d{2}$/.test(timetable.firstStart)) timetable.firstStart = DEFAULT_TIMETABLE.firstStart;
-    if (!(timetable.lesson > 0)) timetable.lesson = DEFAULT_TIMETABLE.lesson;
-    if (!(timetable.brk >= 0)) timetable.brk = DEFAULT_TIMETABLE.brk;
-    if (!(timetable.sections > 0)) timetable.sections = DEFAULT_TIMETABLE.sections;
+  /** 'YYYY-MM-DD' → 本地零点 Date；非法返回 null。 */
+  function parseDate(str) {
+    if (!str) return null;
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(str).trim());
+    if (!m) return null;
+    var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0, 0);
+    return isNaN(d.getTime()) ? null : d;
+  }
 
-    var settings = Object.assign({}, DEFAULT_SETTINGS, src.settings || {});
-    if (settings.theme !== 'light' && settings.theme !== 'dark') settings.theme = 'auto';
+  function dateStr(d) {
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
 
-    var courses = (Array.isArray(src.courses) ? src.courses : []).map(function (c) {
-      var weeks = c.weeks;
-      if (typeof weeks === 'string') weeks = parseWeeks(weeks);
-      if (!Array.isArray(weeks)) weeks = [];
-      return {
-        id: c.id || uid(),
-        name: String(c.name || c.courseName || '').trim() || '未命名课程',
-        teacher: String(c.teacher || '').trim(),
-        room: String(c.room || c.location || '').trim(),
-        day: Math.min(7, Math.max(1, +c.day || 1)),
-        start: Math.max(1, +c.start || 1),
-        span: Math.max(1, +c.span || 1),
-        weeks: weeks.filter(function (w) { return w > 0 && w < 100; })
-          .sort(function (a, b) { return a - b; })
-      };
+  function startOfDay(d) {
+    var x = new Date(d.getTime());
+    x.setHours(0, 0, 0, 0);
+    return x;
+  }
+
+  function addDays(d, n) {
+    var x = new Date(d.getTime());
+    x.setDate(x.getDate() + n);
+    return x;
+  }
+
+  /** 所在周的周一（本地零点）。 */
+  function mondayOf(d) {
+    var x = startOfDay(d);
+    var offset = (x.getDay() + 6) % 7; // 周一 = 0
+    return addDays(x, -offset);
+  }
+
+  /** 第几周：开学周一所在周 = 第 1 周。 */
+  function weekOf(termStart, date) {
+    var a = mondayOf(termStart);
+    var b = mondayOf(date);
+    return Math.round((b.getTime() - a.getTime()) / 604800000) + 1;
+  }
+
+  /** 第 week 周、星期 day（1–7）的日期。 */
+  function dateOf(termStart, week, day) {
+    return addDays(mondayOf(termStart), (week - 1) * 7 + (day - 1));
+  }
+
+  // ---------------------------------------------------------------- 作息时间
+
+  function sectionStart(settings, k) {
+    return settings.firstStart + (k - 1) * (settings.lesson + settings.break);
+  }
+
+  function sectionEnd(settings, k) {
+    return sectionStart(settings, k) + settings.lesson;
+  }
+
+  function minuteText(m) {
+    var h = Math.floor(m / 60) % 24;
+    return pad2(h) + ':' + pad2(m % 60);
+  }
+
+  /** 表格要画多少行：设置值、课表里最大节次取大者。 */
+  function rowsFor(settings, courses) {
+    var maxEnd = 0;
+    (courses || []).forEach(function (c) {
+      if (c && c.end > maxEnd) maxEnd = c.end;
     });
-
-    return { settings: settings, timetable: timetable, courses: courses };
+    return clamp(Math.max(settings.sections || 12, maxEnd), MIN_SECTIONS, MAX_SECTIONS);
   }
 
-  function emptySchedule() {
-    return normalize({});
-  }
+  // ---------------------------------------------------------------- 周次文本
 
-  /* ------------------------------------------------------------ ICS 导出 */
+  /**
+   * 把「1-5,7-18周」「1-16周(单)」「1,3,5周」解析成周次数组。
+   * 也兼容教务系统常见的「1-16周(单周)」「第1-8周」。
+   */
+  function parseWeeks(text) {
+    var result = { weeks: [], odd: false, even: false };
+    if (!text) return result;
+    var t = String(text)
+      .replace(/第/g, '')
+      .replace(/周次\s*[:：]?/, '')
+      .replace(/星期/g, '');
 
-  /** RFC 5545：每 75 字节折一行，折行以空格开头 */
-  function foldIcsLine(line) {
-    var bytes = 0, out = '', cur = '';
-    for (var i = 0; i < line.length; i++) {
-      var ch = line[i];
-      var w = ch.charCodeAt(0) > 0x7f ? 3 : 1;
-      if (bytes + w > 73) {
-        out += cur + '\r\n ';
-        cur = '';
-        bytes = 1;
+    var odd = /单周|\(单\)|（单）/.test(t);
+    var even = /双周|\(双\)|（双）/.test(t);
+    result.odd = odd;
+    result.even = even;
+
+    var weeks = [];
+    var re = /(\d+)\s*[-–—~至]\s*(\d+)|(\d+)/g;
+    var m;
+    while ((m = re.exec(t)) !== null) {
+      if (m[1] !== undefined) {
+        var a = Number(m[1]);
+        var b = Number(m[2]);
+        if (a > b) {
+          var tmp = a;
+          a = b;
+          b = tmp;
+        }
+        for (var i = a; i <= b && i <= MAX_WEEK; i++) weeks.push(i);
+      } else if (m[3] !== undefined) {
+        weeks.push(Number(m[3]));
       }
-      cur += ch;
-      bytes += w;
     }
-    return out + cur;
+
+    weeks = uniqSorted(weeks).filter(function (w) {
+      return w >= 1 && w <= MAX_WEEK;
+    });
+    if (odd) weeks = weeks.filter(function (w) { return w % 2 === 1; });
+    if (even) weeks = weeks.filter(function (w) { return w % 2 === 0; });
+
+    result.weeks = weeks;
+    return result;
   }
 
-  function escIcs(s) {
-    return String(s == null ? '' : s)
-      .replace(/\\/g, '\\\\')
-      .replace(/;/g, '\\;')
-      .replace(/,/g, '\\,')
-      .replace(/\r?\n/g, '\\n');
+  function uniqSorted(list) {
+    var seen = {};
+    var out = [];
+    list.forEach(function (n) {
+      if (!seen[n]) {
+        seen[n] = 1;
+        out.push(n);
+      }
+    });
+    return out.sort(function (a, b) { return a - b; });
   }
 
-  function icsDate(dt) {
-    return dt.getFullYear() + pad2(dt.getMonth() + 1) + pad2(dt.getDate());
+  /** 周次数组 → 「1-5,7-18周」；全单/全双时写成「1-15周(单)」。 */
+  function generateWeekText(weeks) {
+    var list = uniqSorted(weeks || []).filter(function (w) {
+      return w >= 1 && w <= MAX_WEEK;
+    });
+    if (!list.length) return '';
+
+    var allOdd = list.every(function (w) { return w % 2 === 1; });
+    var allEven = list.every(function (w) { return w % 2 === 0; });
+
+    if (list.length >= 2 && allOdd) {
+      return list[0] + '-' + list[list.length - 1] + '周(单)';
+    }
+    if (list.length >= 2 && allEven && list[0] === 2) {
+      return list[0] + '-' + list[list.length - 1] + '周(双)';
+    }
+    return compressRuns(list) + '周';
   }
 
-  function icsDateTime(minutes, date) {
-    return icsDate(date) + 'T' + pad2(Math.floor(minutes / 60) % 24) + pad2(minutes % 60) + '00';
+  function compressRuns(list) {
+    var parts = [];
+    var i = 0;
+    while (i < list.length) {
+      var start = list[i];
+      var end = start;
+      while (i + 1 < list.length && list[i + 1] === end + 1) {
+        i++;
+        end = list[i];
+      }
+      parts.push(start === end ? String(start) : start + '-' + end);
+      i++;
+    }
+    return parts.join(',');
+  }
+
+  // ---------------------------------------------------------------- 课表排版
+
+  /** 当周要显示的课。周次为空的课视为每周都有。 */
+  function coursesOf(courses, week) {
+    return (courses || []).filter(function (c) {
+      return !c.weeks || c.weeks.length === 0 || c.weeks.indexOf(week) >= 0;
+    });
   }
 
   /**
-   * 导出 .ics：一周一个 VEVENT（RRULE WEEKLY，UNTIL 到学期末），
-   * 时间用浮动时间，上课前 15 分钟提醒。
+   * 同一天有课重叠时并排：返回 [{course, col, total}]，
+   * 每张卡片的宽度 = 1/total，横向位置 = col/total。
    */
-  function buildIcs(schedule, opts) {
-    opts = opts || {};
-    var s = normalize(schedule);
-    var tt = s.timetable;
-    var stamp = opts.now || new Date();
-    var termStart = parseDate(s.settings.termStart);
-
-    var lines = [
-      'BEGIN:VCALENDAR',
-      'VERSION:2.0',
-      'PRODID:-//KeSchedule//iOS Web 1.0//CN',
-      'CALSCALE:GREGORIAN',
-      'METHOD:PUBLISH',
-      'X-WR-CALNAME:' + escIcs(opts.calendarName || '课表'),
-      'X-WR-TIMEZONE:Asia/Shanghai'
-    ];
-
-    if (!termStart) {
-      // 没开学日期就没法算具体日期，只能导出一个带说明的空日历
-      lines.push('X-KS-TERMSTART:');
-    } else {
-      lines.push('X-KS-TERMSTART:' + fmtDate(termStart));
-    }
-
-    var maxWeek = 1;
-    (s.courses || []).forEach(function (c) {
-      (c.weeks || []).forEach(function (w) { if (w > maxWeek) maxWeek = w; });
+  function layoutDay(courses) {
+    var sorted = (courses || []).slice().sort(function (a, b) {
+      return a.start - b.start || b.end - a.end;
     });
+    var groups = [];
+    var current = null;
+    var currentEnd = -1;
 
-    s.courses.forEach(function (c) {
-      var weeks = (c.weeks && c.weeks.length) ? c.weeks : rangeArr(1, maxWeek);
-      if (termStart) {
-        // 有开学日期：一周一个 VEVENT，精确到每一周
-        weeks.forEach(function (w) { lines.push.apply(lines, eventLines(c, w, tt, termStart, stamp)); });
-      } else {
-        // 没开学日期：用 DTSTART 占位 + 注释
-        var d = new Date(stamp.getFullYear(), stamp.getMonth(), stamp.getDate());
-        var ev = eventLines(c, 1, tt, d, stamp);
-        ev = ev.map(function (l) {
-          return l.indexOf('DESCRIPTION:') === 0 ? l + '（未设开学日期，请在设置里填）' : l;
-        });
-        lines.push.apply(lines, ev);
+    sorted.forEach(function (c) {
+      if (!current || c.start > currentEnd) {
+        current = [];
+        currentEnd = c.end;
+        groups.push(current);
       }
+      current.push(c);
+      if (c.end > currentEnd) currentEnd = c.end;
     });
 
-    lines.push('END:VCALENDAR');
-    return lines.map(foldIcsLine).join('\r\n') + '\r\n';
-  }
-
-  function rangeArr(a, b) {
     var out = [];
-    for (var i = a; i <= b; i++) out.push(i);
+    groups.forEach(function (group) {
+      var columns = [];
+      var placed = group.map(function (c) {
+        var col = -1;
+        for (var i = 0; i < columns.length; i++) {
+          // 节次是闭区间：上一门课到第 2 节结束，下一门从第 2 节开始就重叠了
+          if (columns[i] < c.start) {
+            col = i;
+            columns[i] = c.end;
+            break;
+          }
+        }
+        if (col < 0) {
+          col = columns.length;
+          columns.push(c.end);
+        }
+        return { course: c, col: col };
+      });
+      placed.forEach(function (p) {
+        out.push({ course: p.course, col: p.col, total: columns.length });
+      });
+    });
     return out;
   }
 
-  function eventLines(c, week, tt, termStart, stamp) {
-    var date = dateOf(termStart, week, c.day);
-    if (!date) return [];
-    var start = sectionStart(tt, c.start);
-    var end = sectionEnd(tt, c.start + (+c.span || 1) - 1);
-    var uidStr = 'c' + c.day + '-w' + week + '-d' + c.day + '-s' + c.start + '-' + (c.id || '') + '@keschedule.app';
-    var desc = [];
-    if (c.teacher) desc.push('教师：' + c.teacher);
-    desc.push('周次：第 ' + week + ' 周');
-    desc.push('节次：第 ' + c.start + (c.span > 1 ? '-' + (c.start + c.span - 1) : '') + ' 节');
+  // ---------------------------------------------------------------- 数据归一
 
-    return [
-      'BEGIN:VEVENT',
-      'UID:' + escIcs(uidStr),
-      'DTSTAMP:' + icsDateTime(0, stamp).replace(/T000000$/, 'T000000') + 'Z'.replace('Z', ''),
-      'DTSTART:' + icsDateTime(start, date),
-      'DTEND:' + icsDateTime(end, date),
-      'SUMMARY:' + escIcs(c.name),
-      'LOCATION:' + escIcs(c.room),
-      'DESCRIPTION:' + escIcs(desc.join('\\n')),
-      'SEQUENCE:0',
-      'STATUS:CONFIRMED',
-      'TRANSP:OPAQUE',
-      'BEGIN:VALARM',
-      'ACTION:DISPLAY',
-      'DESCRIPTION:' + escIcs(c.name),
-      'TRIGGER:-PT15M',
-      'END:VALARM',
-      'END:VEVENT'
-    ];
+  function defaultSettings() {
+    return {
+      lesson: 45,
+      break: 10,
+      firstStart: 480,
+      sections: 12,
+      hideWeekend: false,
+      theme: 'auto'
+    };
   }
 
-  /* ------------------------------------------------------------ ICS 导入 */
-
-  function unescapeIcs(s) {
-    return String(s || '')
-      .replace(/\\n/gi, '\n')
-      .replace(/\\,/g, ',')
-      .replace(/\\;/g, ';')
-      .replace(/\\\\/g, '\\');
+  function defaultData() {
+    return {
+      version: 1,
+      meta: { termLabel: '', termStart: '', studentName: '' },
+      settings: defaultSettings(),
+      courses: []
+    };
   }
 
-  /** 展开折行 */
-  function unfold(text) {
-    return String(text || '').replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '').replace(/\r/g, '');
+  function normalizeCourse(c) {
+    if (!c || typeof c !== 'object') return null;
+    var day = clamp(c.day || 1, 1, 7);
+    var start = clamp(c.start || 1, 1, MAX_SECTIONS);
+    var end = clamp(c.end || start, start, MAX_SECTIONS);
+    var weeks = Array.isArray(c.weeks)
+      ? uniqSorted(c.weeks.map(Number).filter(function (w) {
+          return w >= 1 && w <= MAX_WEEK;
+        }))
+      : [];
+    var name = String(c.name || '').trim();
+    if (!name) return null;
+    return {
+      id: String(c.id || uid()),
+      name: name,
+      teacher: String(c.teacher || '').trim(),
+      location: String(c.location || '').trim(),
+      day: day,
+      start: start,
+      end: end,
+      weeks: weeks,
+      weekText: String(c.weekText || '').trim()
+    };
   }
 
-  /** 解析 ICS 文本 -> schedule */
-  function parseIcs(text) {
-    var body = unfold(text);
-    var lines = body.split('\n');
+  /**
+   * 统一成 {version, meta, settings, courses}。
+   * 同时兼容安卓版 Schedule.toJson() 的扁平结构（termLabel / courses）。
+   */
+  function normalize(input) {
+    var out = defaultData();
+    if (!input || typeof input !== 'object') return out;
+
+    var meta = input.meta || {};
+    out.meta.termLabel = String(meta.termLabel || input.termLabel || '').trim();
+    out.meta.termStart = String(meta.termStart || input.termStart || '').trim();
+    out.meta.studentName = String(meta.studentName || input.studentName || '').trim();
+
+    var settings = input.settings || {};
+    out.settings.lesson = clamp(settings.lesson || 45, 10, 120);
+    out.settings.break = clamp(settings.break === 0 ? 0 : settings.break || 10, 0, 40);
+    out.settings.firstStart = clamp(
+      settings.firstStart === 0 ? 0 : settings.firstStart || 480,
+      0,
+      1439
+    );
+    out.settings.sections = clamp(settings.sections || 12, MIN_SECTIONS, MAX_SECTIONS);
+    out.settings.hideWeekend = !!settings.hideWeekend;
+    out.settings.theme = ['auto', 'light', 'dark'].indexOf(settings.theme) >= 0
+      ? settings.theme
+      : 'auto';
+
+    out.courses = (input.courses || []).map(normalizeCourse).filter(Boolean);
+    return out;
+  }
+
+  /** 卡片颜色：同名课颜色稳定，用 0–360 的色相表示。 */
+  function hueOf(name) {
+    var text = String(name || '');
+    var hash = 0;
+    for (var i = 0; i < text.length; i++) {
+      hash = (hash * 31 + text.charCodeAt(i)) % 1000003;
+    }
+    var hues = [210, 158, 262, 34, 340, 12, 190, 286, 96, 228];
+    return hues[hash % hues.length];
+  }
+
+  // ---------------------------------------------------------------- ICS 输出
+
+  function icsEscape(text) {
+    return String(text || '')
+      .replace(/\\/g, '\\\\')
+      .replace(/;/g, '\\;')
+      .replace(/,/g, '\\,')
+      .replace(/\r\n/g, '\\n')
+      .replace(/\n/g, '\\n');
+  }
+
+  function icsUnescape(text) {
+    var out = '';
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charAt(i);
+      if (ch === '\\') {
+        var next = text.charAt(++i);
+        if (next === 'n' || next === 'N') out += '\n';
+        else out += next;
+      } else {
+        out += ch;
+      }
+    }
+    return out;
+  }
+
+  /** RFC 5545：每行不超过 75 字节，中文按 UTF-8 字节折行。 */
+  function icsFold(line) {
+    if (typeof TextEncoder === 'undefined') return line;
+    var encoder = new TextEncoder();
+    if (encoder.encode(line).length <= 75) return line;
+
+    var parts = [];
+    var chunk = '';
+    var size = 0;
+    for (var i = 0; i < line.length; i++) {
+      var ch = line.charAt(i);
+      var chSize = encoder.encode(ch).length;
+      if (size + chSize > 74 && chunk) {
+        parts.push(chunk);
+        chunk = '';
+        size = 0;
+      }
+      chunk += ch;
+      size += chSize;
+    }
+    if (chunk) parts.push(chunk);
+    return parts.length > 1 ? parts[0] + '\r\n ' + parts.slice(1).join('\r\n ') : line;
+  }
+
+  function icsStamp(date) {
+    return (
+      date.getUTCFullYear() +
+      pad2(date.getUTCMonth() + 1) +
+      pad2(date.getUTCDate()) +
+      'T' +
+      pad2(date.getUTCHours()) +
+      pad2(date.getUTCMinutes()) +
+      pad2(date.getUTCSeconds()) +
+      'Z'
+    );
+  }
+
+  function icsDate(date, minuteOfDay) {
+    return (
+      date.getFullYear() +
+      pad2(date.getMonth() + 1) +
+      pad2(date.getDate()) +
+      'T' +
+      pad2(Math.floor(minuteOfDay / 60)) +
+      pad2(minuteOfDay % 60) +
+      '00'
+    );
+  }
+
+  /**
+   * 生成 .ics：和安卓版 IcsWriter 一样的口径——
+   * 一门课一周一个 VEVENT（不压 RRULE），浮动时间，带提前 15 分钟提醒。
+   * 额外写一个 X-KS-TERMSTART，方便再导回本网页时还原学期。
+   */
+  function buildIcs(options) {
+    var courses = options.courses || [];
+    var settings = options.settings || defaultSettings();
+    var termStart = parseDate(options.termStart);
+    var termLabel = options.termLabel || '课表';
+    var now = options.now || new Date();
+    var lines = [];
+
+    lines.push('BEGIN:VCALENDAR');
+    lines.push('VERSION:2.0');
+    lines.push('PRODID:-//KeSchedule//课表助手 iOS//CN');
+    lines.push('CALSCALE:GREGORIAN');
+    lines.push('METHOD:PUBLISH');
+    lines.push('X-WR-CALNAME:' + icsEscape(termLabel || '课表'));
+    lines.push('X-WR-TIMEZONE:Asia/Shanghai');
+    if (termStart) lines.push('X-KS-TERMSTART:' + dateStr(termStart));
+
+    if (termStart) {
+      var stamp = icsStamp(now);
+      courses.forEach(function (course, index) {
+        if (course.day < 1 || course.day > 7) return;
+        var startMinute = sectionStart(settings, course.start);
+        var endMinute = sectionEnd(settings, course.end);
+        if (endMinute <= startMinute) return;
+
+        var weeks = course.weeks && course.weeks.length
+          ? course.weeks
+          : Array.from({ length: 18 }, function (_, i) { return i + 1; });
+
+        uniqSorted(weeks).forEach(function (week) {
+          if (week < 1 || week > MAX_WEEK) return;
+          var date = dateOf(termStart, week, course.day);
+          var summary = course.name || '课程';
+          var weekText = course.weekText || generateWeekText(course.weeks);
+
+          var description = '';
+          if (course.teacher) description += '教师：' + course.teacher;
+          if (weekText) description += (description ? '\\n' : '') + '周次：' + weekText;
+          description += (description ? '\\n' : '') + '节次：第' + course.start + '-' + course.end + '节';
+
+          lines.push('BEGIN:VEVENT');
+          lines.push('UID:c' + index + '-w' + week + '-d' + course.day + '-s' + course.start + '@keschedule.app');
+          lines.push('DTSTAMP:' + stamp);
+          lines.push('DTSTART:' + icsDate(date, startMinute));
+          lines.push('DTEND:' + icsDate(date, endMinute));
+          lines.push('SUMMARY:' + icsEscape(summary));
+          if (course.location) lines.push('LOCATION:' + icsEscape(course.location));
+          lines.push('DESCRIPTION:' + description);
+          lines.push('BEGIN:VALARM');
+          lines.push('TRIGGER:-PT15M');
+          lines.push('ACTION:DISPLAY');
+          lines.push('DESCRIPTION:' + icsEscape(summary));
+          lines.push('END:VALARM');
+          lines.push('END:VEVENT');
+        });
+      });
+    }
+
+    lines.push('END:VCALENDAR');
+    return lines.map(icsFold).join('\r\n') + '\r\n';
+  }
+
+  // ---------------------------------------------------------------- ICS 解析
+
+  function parseIcsDate(value) {
+    if (!value) return null;
+    var m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z)?$/.exec(String(value).trim());
+    if (!m) return null;
+    var y = Number(m[1]);
+    var mo = Number(m[2]) - 1;
+    var d = Number(m[3]);
+    var h = Number(m[4]);
+    var mi = Number(m[5]);
+    var s = Number(m[6] || 0);
+    if (m[7]) return new Date(Date.UTC(y, mo, d, h, mi, s));
+    return new Date(y, mo, d, h, mi, s);
+  }
+
+  function inferSection(settings, minute) {
+    for (var k = 1; k <= MAX_SECTIONS; k++) {
+      if (minute >= sectionStart(settings, k) && minute < sectionEnd(settings, k)) return k;
+    }
+    return 1;
+  }
+
+  /**
+   * 解析 .ics（安卓版导出的、系统日历导出的都行）。
+   * 返回 { courses, termStart, termLabel }。
+   */
+  function parseIcs(text, options) {
+    options = options || {};
+    var settings = options.settings || defaultSettings();
+    var rawLines = String(text || '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\r/g, '\n')
+      .split('\n');
+
+    var lines = [];
+    rawLines.forEach(function (line) {
+      if ((line.charAt(0) === ' ' || line.charAt(0) === '\t') && lines.length) {
+        lines[lines.length - 1] += line.slice(1);
+      } else {
+        lines.push(line);
+      }
+    });
+
     var events = [];
-    var cur = null;
+    var current = null;
+    var inAlarm = false;
     var termStart = '';
     var calName = '';
 
-    lines.forEach(function (raw) {
-      var line = raw.trim();
+    lines.forEach(function (line) {
       if (!line) return;
       var idx = line.indexOf(':');
       if (idx < 0) return;
       var head = line.slice(0, idx);
-      var val = line.slice(idx + 1);
-      var name = head.split(';')[0].toUpperCase();
+      var value = line.slice(idx + 1);
+      var key = head.split(';')[0].toUpperCase();
 
-      if (name === 'X-KS-TERMSTART') { termStart = val.trim(); return; }
-      if (name === 'X-WR-CALNAME') { calName = unescapeIcs(val); return; }
-      if (name === 'BEGIN' && val.trim().toUpperCase() === 'VEVENT') { cur = {}; return; }
-      if (name === 'END' && val.trim().toUpperCase() === 'VEVENT') {
-        if (cur) events.push(cur);
-        cur = null;
+      if (key === 'BEGIN') {
+        var what = value.trim().toUpperCase();
+        if (what === 'VEVENT') current = {};
+        else if (what === 'VALARM') inAlarm = true;
         return;
       }
-      if (!cur) return;
+      if (key === 'END') {
+        var endWhat = value.trim().toUpperCase();
+        if (endWhat === 'VEVENT') {
+          if (current) events.push(current);
+          current = null;
+        } else if (endWhat === 'VALARM') {
+          inAlarm = false;
+        }
+        return;
+      }
+      if (key === 'X-WR-CALNAME') {
+        calName = icsUnescape(value).trim();
+        return;
+      }
+      if (key === 'X-KS-TERMSTART') {
+        termStart = icsUnescape(value).trim();
+        return;
+      }
+      if (!current || inAlarm) return;
 
-      if (name === 'SUMMARY') cur.summary = unescapeIcs(val);
-      else if (name === 'LOCATION') cur.location = unescapeIcs(val);
-      else if (name === 'DESCRIPTION') cur.description = unescapeIcs(val);
-      else if (name === 'DTSTART') cur.dtstart = val.trim();
-      else if (name === 'DTEND') cur.dtend = val.trim();
-      else if (name === 'UID') cur.uid = val.trim();
+      if (key === 'SUMMARY') current.SUMMARY = icsUnescape(value);
+      else if (key === 'LOCATION') current.LOCATION = icsUnescape(value);
+      else if (key === 'DESCRIPTION' && !current.DESCRIPTION) current.DESCRIPTION = icsUnescape(value);
+      else if (key === 'DTSTART') current.DTSTART = value;
+      else if (key === 'DTEND') current.DTEND = value;
     });
 
-    var courses = [], seen = {};
+    var groups = {};
+    var earliest = null;
 
     events.forEach(function (ev) {
-      var m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})/.exec(ev.dtstart || '');
-      var em = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})/.exec(ev.dtend || '');
-      if (!m) return;
-      var date = new Date(+m[1], +m[2] - 1, +m[3]);
-      var startMin = (+m[4]) * 60 + (+m[5]);
+      var startAt = parseIcsDate(ev.DTSTART);
+      if (!startAt) return;
+      var endAt = parseIcsDate(ev.DTEND) || new Date(startAt.getTime() + 45 * 60000);
+      var name = String(ev.SUMMARY || '').trim();
+      if (!name) return;
 
-      // 从 DESCRIPTION 里把教师拉出来
       var teacher = '';
-      var tm = /教师[：:]\s*([^\n]+)/.exec(ev.description || '');
-      if (tm) teacher = tm[1].trim();
+      var weeksText = '';
+      var section = null;
+      String(ev.DESCRIPTION || '').split('\n').forEach(function (row) {
+        var t = row.trim();
+        var m;
+        if ((m = /^教师[:：]\s*(.*)$/.exec(t))) teacher = m[1].trim();
+        else if ((m = /^周次[:：]\s*(.*)$/.exec(t))) weeksText = m[1].trim();
+        else if ((m = /^节次[:：]\s*第\s*(\d+)\s*(?:[-–~至]\s*(\d+))?\s*节/.exec(t))) {
+          section = [Number(m[1]), Number(m[2] || m[1])];
+        }
+      });
 
-      var week = termStart ? (weekOf(termStart, date) || 1) : 1;
-      var day = ((date.getDay() + 6) % 7) + 1;
-      var span = 1;
-      if (em) {
-        var endMin = (+em[4]) * 60 + (+em[5]);
-        var fallback = { firstStart: fmtHM(startMin), lesson: Math.max(1, endMin - startMin), brk: 0 };
-        span = Math.max(1, Math.round((endMin - startMin) / (fallback.lesson || 1)));
+      var day = ((startAt.getDay() + 6) % 7) + 1;
+      var startSection = section ? section[0] : 0;
+      var endSection = section ? section[1] : 0;
+      if (!startSection) {
+        startSection = inferSection(settings, startAt.getHours() * 60 + startAt.getMinutes());
+        endSection = inferSection(
+          settings,
+          Math.max(0, endAt.getHours() * 60 + endAt.getMinutes() - 1)
+        );
+        if (endSection < startSection) endSection = startSection;
       }
 
-      var key = [ev.summary, ev.location, day, startMin, span].join('|');
-      if (seen[key]) return;
-      seen[key] = 1;
-
-      courses.push({
-        id: uid(),
-        name: ev.summary || '未命名课程',
-        teacher: teacher,
-        room: ev.location || '',
-        day: day,
-        start: 1,
-        span: span,
-        weeks: [week]
-      });
+      var key = [name, teacher, ev.LOCATION || '', day, startSection, endSection].join('|');
+      if (!groups[key]) {
+        groups[key] = {
+          name: name,
+          teacher: teacher,
+          location: String(ev.LOCATION || '').trim(),
+          day: day,
+          start: startSection,
+          end: endSection,
+          dates: [],
+          weeksText: ''
+        };
+      }
+      var group = groups[key];
+      group.dates.push(startAt);
+      if (weeksText && !group.weeksText) group.weeksText = weeksText;
+      if (!earliest || startAt < earliest) earliest = startAt;
     });
 
-    return normalize({ settings: { termStart: termStart, termLabel: calName }, courses: courses });
+    var baseMonday = termStart ? parseDate(termStart) : null;
+    if (!baseMonday) baseMonday = earliest ? mondayOf(earliest) : null;
+
+    var courses = Object.keys(groups).map(function (key) {
+      var g = groups[key];
+      var parsed = g.weeksText ? parseWeeks(g.weeksText) : { weeks: [] };
+      var weeks = parsed.weeks;
+
+      if (!weeks.length && baseMonday) {
+        var set = {};
+        g.dates.forEach(function (d) {
+          var w = weekOf(baseMonday, d);
+          if (w >= 1 && w <= MAX_WEEK) set[w] = 1;
+        });
+        weeks = Object.keys(set).map(Number).sort(function (a, b) { return a - b; });
+      }
+
+      return {
+        id: uid(),
+        name: g.name,
+        teacher: g.teacher,
+        location: g.location,
+        day: g.day,
+        start: g.start,
+        end: g.end,
+        weeks: weeks,
+        weekText: g.weeksText || generateWeekText(weeks)
+      };
+    });
+
+    courses.sort(function (a, b) {
+      return a.day - b.day || a.start - b.start || a.name.localeCompare(b.name, 'zh');
+    });
+
+    return {
+      courses: courses,
+      termStart: termStart || (baseMonday ? dateStr(baseMonday) : ''),
+      termLabel: calName && calName !== '课表' ? calName : ''
+    };
   }
 
   return {
-    DAY_NAMES: DAY_NAMES,
-    DAY_SHORT: DAY_SHORT,
-    WEEKDAYS: WEEKDAYS,
+    DAY_LABEL: DAY_LABEL,
+    MAX_WEEK: MAX_WEEK,
     pad2: pad2,
+    clamp: clamp,
+    uid: uid,
     parseDate: parseDate,
-    fmtDate: fmtDate,
-    startOfDay: startOfDay,
+    dateStr: dateStr,
     addDays: addDays,
     mondayOf: mondayOf,
-    diffDays: diffDays,
     weekOf: weekOf,
     dateOf: dateOf,
-    parseHM: parseHM,
-    fmtHM: fmtHM,
     sectionStart: sectionStart,
     sectionEnd: sectionEnd,
-    dayEndMinutes: dayEndMinutes,
+    minuteText: minuteText,
+    rowsFor: rowsFor,
     parseWeeks: parseWeeks,
     generateWeekText: generateWeekText,
-    courseOfWeek: courseOfWeek,
     coursesOf: coursesOf,
     layoutDay: layoutDay,
-    hueOf: hueOf,
-    rowsFor: rowsFor,
+    defaultData: defaultData,
+    defaultSettings: defaultSettings,
     normalize: normalize,
-    emptySchedule: emptySchedule,
-    uid: uid,
+    hueOf: hueOf,
+    icsEscape: icsEscape,
+    icsFold: icsFold,
     buildIcs: buildIcs,
-    parseIcs: parseIcs,
-    unfold: unfold,
-    escIcs: escIcs,
-    foldIcsLine: foldIcsLine
+    parseIcs: parseIcs
   };
 });
