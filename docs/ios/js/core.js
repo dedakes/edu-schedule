@@ -79,13 +79,112 @@
   }
 
   // ---------------------------------------------------------------- 作息时间
+  //
+  // 跟安卓版 Timetable.kt 一套规则：
+  // - 批量：第 1 节 firstStart 开始，每节 lesson 分钟，节间 break 分钟；
+  // - 逐节微调：只改第 k 节的开始时刻和时长，第 k+1 节起按批量的时长/课间重新顺延；
+  // - starts / lengths 为 null 时表示「完全按批量算」。
 
   function sectionStart(settings, k) {
+    var starts = settings && settings.starts;
+    if (starts && starts[k - 1] != null) return starts[k - 1];
     return settings.firstStart + (k - 1) * (settings.lesson + settings.break);
   }
 
   function sectionEnd(settings, k) {
-    return sectionStart(settings, k) + settings.lesson;
+    var lengths = settings && settings.lengths;
+    var len = (lengths && lengths[k - 1]) || settings.lesson;
+    return sectionStart(settings, k) + len;
+  }
+
+  function sectionLength(settings, k) {
+    var lengths = settings && settings.lengths;
+    return (lengths && lengths[k - 1]) || settings.lesson;
+  }
+
+  /** 按批量参数重排整张作息表。 */
+  function applyBatch(settings, patch) {
+    if (patch) {
+      if (patch.lesson != null) settings.lesson = clamp(patch.lesson, 10, 120);
+      if (patch.break != null) settings.break = clamp(patch.break, 0, 40);
+      if (patch.firstStart != null) settings.firstStart = clamp(patch.firstStart, 0, 1439);
+      if (patch.sections != null) settings.sections = clamp(patch.sections, MIN_SECTIONS, MAX_SECTIONS);
+    }
+    settings.starts = null;
+    settings.lengths = null;
+    settings.custom = false;
+    return settings;
+  }
+
+  /**
+   * 手动改某一节：与安卓 applySection 一致。
+   * 后面的节次按「上一节结束 + 课间」顺延，时长回到批量值。
+   */
+  function applySection(settings, k, startMinute, lengthMinutes) {
+    k = clamp(k, 1, MAX_SECTIONS);
+    var baseline = baselineOf(settings);
+    var starts = baseline.starts.slice();
+    var lengths = baseline.lengths.slice();
+
+    starts[k - 1] = clamp(startMinute, 0, 1439);
+    lengths[k - 1] = clamp(lengthMinutes, 10, 240);
+    for (var i = k; i < MAX_SECTIONS; i++) {
+      starts[i] = starts[i - 1] + lengths[i - 1] + settings.break;
+      lengths[i] = settings.lesson;
+    }
+
+    settings.starts = starts;
+    settings.lengths = lengths;
+    settings.custom = true;
+    repairOrder(settings);
+    return settings;
+  }
+
+  /** 增量调整某一节的开始时刻，保持时长不变（时间选择器直接改时用）。 */
+  function setSectionStart(settings, k, startMinute) {
+    return applySection(settings, k, startMinute, sectionLength(settings, k));
+  }
+
+  /** 完全回到批量推算。 */
+  function resetTimetable(settings) {
+    settings.starts = null;
+    settings.lengths = null;
+    settings.custom = false;
+    return settings;
+  }
+
+  function baselineOf(settings) {
+    var starts = [];
+    var lengths = [];
+    for (var i = 0; i < MAX_SECTIONS; i++) {
+      starts.push(settings.firstStart + i * (settings.lesson + settings.break));
+      lengths.push(settings.lesson);
+    }
+    if (settings.starts && settings.lengths) {
+      for (var j = 0; j < MAX_SECTIONS; j++) {
+        if (settings.starts[j] != null) starts[j] = settings.starts[j];
+        if (settings.lengths[j] != null) lengths[j] = settings.lengths[j];
+      }
+    }
+    return { starts: starts, lengths: lengths };
+  }
+
+  /**
+   * 节次时间自愈：后一节开始不得早于前一节结束 + 课间。
+   * 手动改过时间、或旧版本存了脏数据时，卡片和提醒会整体错位。
+   */
+  function repairOrder(settings) {
+    if (!settings.starts || !settings.lengths) return settings;
+    var fixed = false;
+    for (var i = 1; i < MAX_SECTIONS; i++) {
+      var earliest = settings.starts[i - 1] + settings.lengths[i - 1] + settings.break;
+      if (settings.starts[i] < earliest) {
+        settings.starts[i] = Math.min(earliest, 23 * 60 + 59);
+        fixed = true;
+      }
+    }
+    if (fixed) settings.custom = true;
+    return settings;
   }
 
   function minuteText(m) {
@@ -261,6 +360,9 @@
       break: 10,
       firstStart: 480,
       sections: 12,
+      starts: null,
+      lengths: null,
+      custom: false,
       hideWeekend: false,
       theme: 'auto'
     };
@@ -326,6 +428,29 @@
     out.settings.theme = ['auto', 'light', 'dark'].indexOf(settings.theme) >= 0
       ? settings.theme
       : 'auto';
+
+    // 逐节微调：只有 starts/lengths 都够长、且确实偏离批量值时才认为「改过」
+    var starts = Array.isArray(settings.starts) ? settings.starts : null;
+    var lengths = Array.isArray(settings.lengths) ? settings.lengths : null;
+    if (starts && lengths && starts.length >= MAX_SECTIONS && lengths.length >= MAX_SECTIONS) {
+      var cleanStarts = [];
+      var cleanLengths = [];
+      var custom = false;
+      for (var i = 0; i < MAX_SECTIONS; i++) {
+        var s = clamp(starts[i], 0, 1439);
+        var len = clamp(lengths[i], 10, 240);
+        var expectStart = out.settings.firstStart + i * (out.settings.lesson + out.settings.break);
+        if (s !== expectStart || len !== out.settings.lesson) custom = true;
+        cleanStarts.push(s);
+        cleanLengths.push(len);
+      }
+      if (custom || settings.custom) {
+        out.settings.starts = cleanStarts;
+        out.settings.lengths = cleanLengths;
+        out.settings.custom = true;
+        repairOrder(out.settings);
+      }
+    }
 
     out.courses = (input.courses || []).map(normalizeCourse).filter(Boolean);
     return out;
@@ -670,6 +795,114 @@
     };
   }
 
+  // ---------------------------------------------------------------- 分享码
+  //
+  // 把课表压成一段 base64url 塞进 URL 的 # 后面：不经过任何服务器，
+  // 同班同学点链接就能导入同一份课表。姓名、学号一律不带。
+
+  function utf8ToBase64(str) {
+    if (typeof TextEncoder !== 'undefined' && typeof btoa === 'function') {
+      var bytes = new TextEncoder().encode(str);
+      var bin = '';
+      for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    }
+    if (typeof Buffer !== 'undefined') return Buffer.from(str, 'utf8').toString('base64');
+    throw new Error('当前环境不支持 base64');
+  }
+
+  function base64ToUtf8(text) {
+    if (typeof TextDecoder !== 'undefined' && typeof atob === 'function') {
+      var bin = atob(text);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder('utf-8').decode(bytes);
+    }
+    if (typeof Buffer !== 'undefined') return Buffer.from(text, 'base64').toString('utf8');
+    throw new Error('当前环境不支持 base64');
+  }
+
+  function toBase64Url(text) {
+    return utf8ToBase64(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function fromBase64Url(text) {
+    var s = String(text || '').replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';
+    return base64ToUtf8(s);
+  }
+
+  /** 分享码：只带课表本身 + 作息，不带姓名学号。 */
+  function encodeShare(input) {
+    var d = normalize(input);
+    var payload = {
+      v: 1,
+      t: d.meta.termLabel || '',
+      s: d.meta.termStart || '',
+      set: [d.settings.firstStart, d.settings.lesson, d.settings.break, d.settings.sections],
+      c: d.courses.map(function (c) {
+        return [
+          c.name,
+          c.teacher || '',
+          c.location || '',
+          c.day,
+          c.start,
+          c.end,
+          c.weekText || generateWeekText(c.weeks)
+        ];
+      })
+    };
+    if (d.settings.custom && d.settings.starts && d.settings.lengths) {
+      payload.st = d.settings.starts;
+      payload.ln = d.settings.lengths;
+    }
+    return toBase64Url(JSON.stringify(payload));
+  }
+
+  /** 分享码 → 课表数据；坏码返回 null。 */
+  function decodeShare(code) {
+    var obj;
+    try {
+      obj = JSON.parse(fromBase64Url(code));
+    } catch (e) {
+      return null;
+    }
+    if (!obj || !Array.isArray(obj.c)) return null;
+
+    var set = Array.isArray(obj.set) ? obj.set : [];
+    var courses = obj.c.map(function (row) {
+      if (!Array.isArray(row) || !row.length) return null;
+      var weeksText = String(row[6] || '');
+      var parsed = parseWeeks(weeksText);
+      return {
+        id: uid(),
+        name: String(row[0] || '').trim(),
+        teacher: String(row[1] || '').trim(),
+        location: String(row[2] || '').trim(),
+        day: Number(row[3]) || 1,
+        start: Number(row[4]) || 1,
+        end: Number(row[5]) || Number(row[4]) || 1,
+        weeks: parsed.weeks,
+        weekText: weeksText || generateWeekText(parsed.weeks)
+      };
+    }).filter(Boolean);
+
+    var result = normalize({
+      meta: { termLabel: obj.t || '', termStart: obj.s || '' },
+      settings: {
+        firstStart: set[0],
+        lesson: set[1],
+        break: set[2],
+        sections: set[3],
+        starts: obj.st,
+        lengths: obj.ln
+      },
+      courses: courses
+    });
+    result.meta.studentName = '';
+    return result;
+  }
+
   return {
     DAY_LABEL: DAY_LABEL,
     MAX_WEEK: MAX_WEEK,
@@ -684,6 +917,15 @@
     dateOf: dateOf,
     sectionStart: sectionStart,
     sectionEnd: sectionEnd,
+    sectionLength: sectionLength,
+    applyBatch: applyBatch,
+    applySection: applySection,
+    setSectionStart: setSectionStart,
+    resetTimetable: resetTimetable,
+    baselineOf: baselineOf,
+    repairOrder: repairOrder,
+    encodeShare: encodeShare,
+    decodeShare: decodeShare,
     minuteText: minuteText,
     rowsFor: rowsFor,
     parseWeeks: parseWeeks,
