@@ -881,3 +881,31 @@ button {
   .head-row { background: var(--bg); }
   .tabbar { background: var(--surface); }
 }
+/* ---- 教务系统同步 ---- */
+.captcha-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 0 12px;
+}
+.captcha-row[hidden] { display: none; }
+.captcha-row img {
+  width: 88px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #fff;
+  object-fit: contain;
+}
+.captcha-row input {
+  flex: 1;
+  min-width: 0;
+}
+.btn-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+.btn-row .btn { flex: 1; }
+#syncStatus[data-kind="error"] { color: var(--danger); }
+#syncStatus[data-kind="ok"] { color: var(--primary); }
