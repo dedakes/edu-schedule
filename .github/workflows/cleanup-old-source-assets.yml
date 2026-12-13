@@ -1,7 +1,7 @@
 name: cleanup-old-source-assets
 
-# 一次性维护用：删掉旧 Release 里的 source-*.zip。
-# 那些包是 2.1.0~2.1.11 时期的，里面含 app/keystore/debug.jks（密码 android），
+# 一次性维护用：删掉旧 Release 里的源码包（*.zip）。
+# 那些包是 2.0.9~2.1.11 时期的，里面含 app/keystore/debug.jks（密码 android），
 # 公开下载等于把签名密钥发出去；APK 保留不动，不影响已装用户升级。
 
 on:
@@ -23,14 +23,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -uo pipefail
-          for t in v2.1.11 v2.1.10 v2.1.5 v2.1.0 v2.0.9; do
-            i=1
-            while :; do
-              asset=$(gh release view "$t" --json assets --jq '.assets[] | .name' 2>/dev/null | grep -i '\.zip$' | sed -n "${i}p")
-              [ -z "$asset" ] && break
-              echo "deleting $t / $asset"
-              gh release delete-asset "$t" "$asset" --yes || true
+          for t in v2.1.10 v2.1.5 v2.1.0 v2.0.9; do
+            names=$(gh release view "$t" --json assets --jq '.assets[].name' 2>/dev/null || true)
+            if [ -z "$names" ]; then
+              echo "skip $t (no assets or missing)"
+              continue
+            fi
+            for a in $names; do
+              case "$a" in
+                *.zip)
+                  echo "deleting $t / $a"
+                  gh release delete-asset "$t" "$a" --yes || echo "failed: $t/$a"
+                  ;;
+              esac
             done
           done
-          echo done
+          echo 'list after:'
+          for t in v2.1.13 v2.1.10 v2.1.5 v2.1.0 v2.0.9; do
+            echo "$t: $(gh release view "$t" --json assets --jq '[.assets[].name] | join(",")' 2>/dev/null || echo none)"
+          done
