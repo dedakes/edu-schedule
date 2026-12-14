@@ -15,9 +15,9 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/app.css?v=1.4.0">
-<link rel="stylesheet" href="css/sync.css?v=1.4.0">
-<link rel="stylesheet" href="css/capture.css?v=1.4.0">
+<link rel="stylesheet" href="css/app.css?v=1.4.1">
+<link rel="stylesheet" href="css/sync.css?v=1.4.1">
+<link rel="stylesheet" href="css/capture.css?v=1.4.1">
 </head>
 <body>
 <div class="app">
@@ -128,7 +128,7 @@
 
     <section class="panel" id="panelJwxt">
       <h2>教务系统</h2>
-      <p class="hint">填一次网址和账号，以后点「同步」就能自动跳去登录页，学号密码帮你填好。账号密码用 AES 加密后存在这台手机上，不会上传。</p>
+      <p class="hint">填一次网址和账号，点「同步」会跳去学校登录页，学号和密码可以一键复制过去粘贴；浏览器不给复制权限时会直接显示出来，长按选中即可。账号密码用 AES 加密后只存在这台手机上，不会上传。</p>
       <label class="field">
         <span>学校教务系统网址</span>
         <input id="syncUrl" type="text" placeholder="jwxt.example.edu.cn/jsxsd/" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -164,7 +164,7 @@
 
     <section class="panel about">
       <h2>关于</h2>
-      <p class="about-title">课表助手 · 网页版 1.4.0</p>
+      <p class="about-title">课表助手 · 网页版 1.4.1</p>
       <p class="hint">和安卓版共用一套数据：可从课表页粘贴抓课、用分享链接互传、导入安卓版导出的 .ics；导出的 .ics 又能进系统日历，上课前 15 分钟自动提醒。</p>
       <p class="hint">学号密码用 AES-GCM 加密后存在本机，密钥也在本机且导不出来。网页不会替你去登录学校系统，也不会把课表上传到任何服务器。</p>
     </section>
@@ -191,10 +191,11 @@
 <input type="file" id="fileIcs" accept=".ics,text/calendar" hidden>
 <input type="file" id="fileJson" accept=".json,application/json,text/plain" hidden>
 
-<script src="js/core.js?v=1.4.0"></script>
-<script src="js/crypto.js?v=1.4.0"></script>
-<script src="js/capture.js?v=1.4.0"></script>
-<script src="js/app.js?v=1.4.0"></script>
-<script src="js/sync.js?v=1.4.0"></script>
+<script src="js/core.js?v=1.4.1"></script>
+<script src="js/crypto.js?v=1.4.1"></script>
+  <script src="js/parser.js?v=1.4.1"></script>
+<script src="js/capture.js?v=1.4.1"></script>
+<script src="js/app.js?v=1.4.1"></script>
+<script src="js/sync.js?v=1.4.1"></script>
 </body>
 </html>
