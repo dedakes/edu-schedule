@@ -337,3 +337,24 @@ body.cap-open { overflow: hidden; }
   width: 100%;
   margin-top: 10px;
 }
+/* 1.4.1：粘贴结果缺星期/节次时，就地补选 */
+.cap-fix {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+  flex: none;
+}
+
+.cap-select {
+  padding: 5px 6px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  -webkit-appearance: none;
+}
+
+.cap-course {
+  flex-wrap: wrap;
+}
