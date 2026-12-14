@@ -967,7 +967,7 @@
   }
 
   root.KSParser = {
-    version: '1.4.1',
+    version: '1.4.2',
     parseHtml: parseHtml,
     parseText: parseText,
     parseGrid: function (doc) { return merge(parseGrid(doc)); },
