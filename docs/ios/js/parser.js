@@ -175,6 +175,14 @@
     return LOCATION_RE.test(s) && /\d/.test(s);
   }
 
+  /** 「体育馆」「第三教学楼」这类不带门牌的地点：字段归属用，不用要求有数字 */
+  function isPlaceText(text) {
+    var s = String(text || '').trim();
+    if (s.length < 2 || s.length > 14) return false;
+    if (/周/.test(s)) return false;
+    return /(楼|室|馆|场|中心|机房|校区|实验|教\d)/.test(s);
+  }
+
   /** 「【第三教学楼】」这种只写了楼名的，信息比「三教3106」少 */
   function isBuildingOnly(text) {
     var s = String(text || '').trim();
@@ -353,9 +361,10 @@
       var raw = chunk.replace(/\u00a0/g, ' ').trim();
       if (!raw) return;
 
-      // 只有整块被压成一行时才走锚点切分，正常多行格子不拆
-      if (raw.indexOf('\n') < 0 && raw.length > 24) {
-        var anchored = splitByAnchor(raw);
+      // 整块被压成一行（或 div 分行但其实是一行）时才走锚点切分，正常多行格子不拆
+      var flatText = raw.replace(/\s*\n\s*/g, ' ').trim();
+      if (flatText.length > 24) {
+        var anchored = splitByAnchor(flatText);
         if (anchored && anchored.length >= 2) {
           anchored.forEach(function (group) { out.push(group); });
           return;
@@ -433,7 +442,7 @@
       }
 
       if (!location || (isBuildingOnly(location) && !isBuildingOnly(text))) {
-        if (isLocationLike(text)) { location = text; return; }
+        if (isPlaceText(text) || isLocationLike(text)) { location = text; return; }
       }
 
       if (!teacher && isTeacherLike(text)) teacher = text;
