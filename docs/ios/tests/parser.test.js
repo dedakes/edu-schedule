@@ -329,6 +329,23 @@ check('教师栏里混进的课名会被清掉', () => {
   eq(list[0].teacher, '杨远林');
 });
 
+console.log('\n地点与压行');
+
+check('体育馆这种不带门牌的地点也能认出来', () => {
+  const list = parse('<table>'
+    + '<tr><th>节次</th><th>周一</th><th>周二</th><th>周三</th></tr>'
+    + '<tr><td>第三四节</td><td><div>体育</div><div>刘八</div><div>1-16周</div><div>体育馆</div></td><td></td><td></td></tr>'
+    + '</table>').courses;
+  eq(list[0].location, '体育馆');
+});
+
+check('一格被压成一行时按周次节次锚点拆开', () => {
+  const list = parse('<table>'
+    + '<tr><th>节次</th><th>周一</th><th>周二</th><th>周三</th></tr>'
+    + '<tr><td>第一二节</td><td><div>高等数学 张三 1-16[1-2] 教1-101 大学物理 李四 1-16[1-2] 教2-201</div></td><td></td><td></td></tr>'
+    + '</table>').courses;
+  ok(list.length >= 2, '只认出 ' + list.length + ' 门');
+});
 console.log('');
 if (failures.length) {
   console.log(failures.length + ' 项失败，' + passed + ' 项通过');
