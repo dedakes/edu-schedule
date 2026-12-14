@@ -1055,7 +1055,7 @@
 
       // 上次点了「打开教务系统」跳走，回来接着抓
       var pending = false;
-      try { pending = sessionStorage.getItem('keschedule.capture.pending') === '1'; } catch (e) { /* 忽略 */ }
+      try { pending = localStorage.getItem('keschedule.capture.pending') === '1'; } catch (e) { /* 忽略 */ }
       if (pending && !hadShare) {
         setTimeout(function () { window.KSCapture.open(); }, 400);
       }

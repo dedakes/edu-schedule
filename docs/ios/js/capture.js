@@ -12,263 +12,25 @@
   'use strict';
 
   var K = root.KSCore;
-  var WEEKDAY_RE = /(?:星期|周)\s*([一二三四五六日天])/;
-  var SECTION_RE = /^\s*第?\s*(\d{1,2})\s*(?:[-~—－至]\s*(\d{1,2}))?\s*节/;
-  var SEP_RE = /[-—_=]{4,}/;
-  var LOCATION_RE = /(楼|室|馆|场|中心|实验|机房|校区|教\d|[A-Ea-e]\d{2,})/;
-  var HEADER_WORDS = /^(节次?|星期|周[一二三四五六日天]|上午|下午|晚上|时间|备注|课程|教师|地点|班级|校区)$/;
+  var P = root.KSParser;
 
-  var DAY_MAP = { '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '日': 7, '天': 7 };
+  /* 解析规则全部在 js/parser.js（对齐安卓 2.1.x），这里只做入口转发 */
+  function parseHtml(html) {
+    if (!P) return { courses: [], reason: "no-parser" };
+    return P.parseHtml(html);
+  }
+
+  function parseText(text) {
+    if (!P) return { courses: [], reason: "no-parser" };
+    return P.parseText(text);
+  }
 
   function dayOf(text) {
-    var m = WEEKDAY_RE.exec(String(text || ''));
-    if (!m) return 0;
-    return DAY_MAP[m[1]] || 0;
+    return P ? P.dayOf(text) : 0;
   }
 
   function sectionSpan(text) {
-    var m = SECTION_RE.exec(String(text || '').replace(/\s+/g, ''));
-    if (!m) return null;
-    var a = Number(m[1]);
-    var b = m[2] ? Number(m[2]) : a;
-    if (!a) return null;
-    if (b < a) b = a;
-    return [Math.min(a, 16), Math.min(b, 16)];
-  }
-
-  function plausibleName(text) {
-    var s = String(text || '').trim();
-    if (s.length < 2 || s.length > 40) return false;
-    if (HEADER_WORDS.test(s)) return false;
-    if (WEEKDAY_RE.test(s) && s.length <= 4) return false;
-    if (/^\d+$/.test(s)) return false;
-    if (/周/.test(s) && s.length <= 6) return false;
-    return true;
-  }
-
-  function looksLikeLocation(text) {
-    var s = String(text || '').trim();
-    if (!s || s.length > 24) return false;
-    if (/周/.test(s)) return false;
-    return LOCATION_RE.test(s);
-  }
-
-  /** cell → 若干块文本（先把 <br> / <hr> / 块级元素边界换成换行，再按 ---- 分隔） */
-  function cellBlocks(cell) {
-    if (!cell) return [];
-    var clone = cell.cloneNode(true);
-    var doc = clone.ownerDocument;
-    Array.prototype.forEach.call(clone.querySelectorAll('br'), function (br) {
-      br.parentNode.replaceChild(doc.createTextNode('\n'), br);
-    });
-    Array.prototype.forEach.call(clone.querySelectorAll('hr'), function (hr) {
-      hr.parentNode.replaceChild(doc.createTextNode('\n----\n'), hr);
-    });
-    // 正方/金智的课表常用 <div> 分行，没有 <br>，这里补回换行
-    Array.prototype.forEach.call(clone.querySelectorAll('div, p, li'), function (el) {
-      el.appendChild(doc.createTextNode('\n'));
-    });
-    // 单元格里再套表格时，行与行之间也要断开
-    Array.prototype.forEach.call(clone.querySelectorAll('tr'), function (tr) {
-      tr.appendChild(doc.createTextNode('\n'));
-    });
-    var text = String(clone.textContent || '').replace(/\u00a0/g, ' ');
-    return text.split(SEP_RE).map(function (chunk) { return chunk.trim(); }).filter(Boolean);
-  }
-
-  function parseBlock(text, day, start, end) {
-    var lines = String(text || '').split('\n').map(function (x) { return x.trim(); })
-      .filter(function (x) { return x; });
-    if (!lines.length) return null;
-
-    var name = lines[0];
-    if (!plausibleName(name)) return null;
-
-    var weeks = [];
-    var weekText = '';
-    var others = [];
-    for (var i = 1; i < lines.length; i++) {
-      var line = lines[i];
-      if (!weekText) {
-        var parsed = K.parseWeeks(line);
-        if (parsed.weeks.length && /周/.test(line)) {
-          weeks = parsed.weeks;
-          weekText = line;
-          continue;
-        }
-      }
-      others.push(line);
-    }
-
-    var location = '';
-    var rest = others.slice();
-    for (var j = 0; j < others.length; j++) {
-      if (looksLikeLocation(others[j])) {
-        location = others[j];
-        rest = others.filter(function (_, idx) { return idx !== j; });
-        break;
-      }
-    }
-
-    var teacher = '';
-    for (var k = 0; k < rest.length; k++) {
-      var item = rest[k];
-      if (item.length >= 2 && item.length <= 12 && !/[：:]/.test(item) && item !== name) {
-        teacher = item;
-        break;
-      }
-    }
-
-    return {
-      name: name,
-      teacher: teacher,
-      location: location,
-      day: day,
-      start: start,
-      end: end,
-      weeks: weeks,
-      weekText: weekText || K.generateWeekText(weeks)
-    };
-  }
-
-  function headerDayColumns(rows) {
-    for (var r = 0; r < Math.min(3, rows.length); r++) {
-      var cells = rows[r].cells;
-      var found = {};
-      var count = 0;
-      for (var c = 0; c < cells.length; c++) {
-        var day = dayOf(cells[c].textContent);
-        if (day) { found[c] = day; count++; }
-      }
-      if (count >= 5) return { cols: found, index: r };
-    }
-    return null;
-  }
-
-  function rowSpan(index, total) {
-    if (total === 5) return [[1, 2], [3, 4], [5, 6], [7, 8], [9, 10]][Math.min(index, 4)];
-    if (total === 6) return [[1, 2], [3, 4], [5, 6], [7, 8], [9, 10], [11, 12]][Math.min(index, 5)];
-    var s = index * 2 + 1;
-    return [s, s + 1];
-  }
-
-  function parseVertical(doc) {
-    var best = null;
-    var bestCount = 0;
-    var tables = doc.querySelectorAll('table');
-    for (var t = 0; t < tables.length; t++) {
-      var rows = tables[t].rows;
-      if (rows.length < 3) continue;
-      var head = headerDayColumns(rows);
-      if (head && Object.keys(head.cols).length > bestCount) {
-        bestCount = Object.keys(head.cols).length;
-        best = { table: tables[t], head: head };
-      }
-    }
-    if (!best || bestCount < 5) return [];
-
-    var allRows = Array.prototype.slice.call(best.table.rows).filter(function (tr) {
-      return tr.cells.length;
-    });
-    var dataRows = allRows.slice(best.head.index + 1);
-    var courses = [];
-
-    dataRows.forEach(function (tr, index) {
-      var cells = tr.cells;
-      if (!cells.length) return;
-      var span = sectionSpan(cells[0].textContent) || rowSpan(index, dataRows.length);
-      Object.keys(best.head.cols).forEach(function (colKey) {
-        var col = Number(colKey);
-        if (col >= cells.length) return;
-        cellBlocks(cells[col]).forEach(function (block) {
-          var course = parseBlock(block, best.head.cols[col], span[0], span[1]);
-          if (course) courses.push(course);
-        });
-      });
-    });
-    return courses;
-  }
-
-  function parseHorizontal(doc) {
-    var courses = [];
-    var rows = doc.querySelectorAll('tr');
-    for (var r = 0; r < rows.length; r++) {
-      var cells = rows[r].cells;
-      if (!cells.length) continue;
-      var day = dayOf(cells[0].textContent);
-      if (!day) continue;
-      for (var c = 1; c < cells.length; c++) {
-        cellBlocks(cells[c]).forEach(function (block) {
-          var lines = block.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
-          if (!lines.length) return;
-          var span = sectionSpan(lines[0]);
-          if (!span) return;
-          var rest = lines.slice(1).join('\n');
-          var course = parseBlock(rest, day, span[0], span[1]);
-          if (course) courses.push(course);
-        });
-      }
-    }
-    return courses;
-  }
-
-  /** 同一门课相邻节次合并、完全重复的去重。 */
-  function merge(courses) {
-    var seen = {};
-    var out = [];
-    courses.forEach(function (c) {
-      if (!c || !c.name) return;
-      var key = [c.name, c.day, c.start, c.end, c.weekText].join('|');
-      if (seen[key]) return;
-      seen[key] = 1;
-      out.push(c);
-    });
-    out.sort(function (a, b) {
-      return a.day - b.day || a.start - b.start || a.name.localeCompare(b.name, 'zh');
-    });
-    return out;
-  }
-
-  /** 粘贴进来的 HTML → 课程数组。 */
-  function parseHtml(html) {
-    var doc;
-    try {
-      doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
-    } catch (e) {
-      return { courses: [], reason: 'bad-html' };
-    }
-    var courses = merge(parseVertical(doc).concat(parseHorizontal(doc)));
-    return {
-      courses: courses,
-      reason: courses.length ? 'ok' : 'no-courses'
-    };
-  }
-
-  /** 纯文本兜底：拿不到表格结构时，只能提示用户重来（不猜星期，免得存错课）。 */
-  function parseText(text) {
-    var raw = String(text || '');
-    if (!raw.trim()) return { courses: [], reason: 'empty' };
-    // 有些 App 复制出来是「课程名<TAB>教师<TAB>周次<TAB>地点」，能认就认
-    var courses = [];
-    raw.split(/\n{2,}/).forEach(function (chunk) {
-      var parts = chunk.split(/\t|\s{3,}/).map(function (x) { return x.trim(); }).filter(Boolean);
-      if (parts.length < 2) return;
-      if (!plausibleName(parts[0])) return;
-      var weekPart = parts.find(function (x) { return /周/.test(x) && K.parseWeeks(x).weeks.length; });
-      if (!weekPart) return;
-      var parsed = K.parseWeeks(weekPart);
-      courses.push({
-        name: parts[0],
-        teacher: '',
-        location: parts.find(looksLikeLocation) || '',
-        day: 0,
-        start: 0,
-        end: 0,
-        weeks: parsed.weeks,
-        weekText: weekPart
-      });
-    });
-    return { courses: courses, reason: courses.length ? 'need-day' : 'no-structure' };
+    return P ? P.sectionSpan(text) : null;
   }
 
   // ----------------------------------------------------------- 界面（三步向导）
@@ -309,7 +71,7 @@
     }
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      // 权限弹窗没点、或 iOS 丢了手势上下文时会一直挂着，1.2 秒后自己兜底
+      // 权限弹窗没点、或者 iOS 丢了手势上下文时会一直挂着，1.2 秒后自己兜底
       var timer = setTimeout(fallback, 1200);
       try {
         navigator.clipboard.writeText(s).then(function () {
@@ -390,8 +152,23 @@
     ui.view.hidden = true;
     document.body.classList.remove('cap-open');
     if (mode === 'capture') {
-      try { sessionStorage.removeItem('keschedule.capture.pending'); } catch (e) { /* 忽略 */ }
+      try { localStorage.removeItem('keschedule.capture.pending'); } catch (e) { /* 忽略 */ }
+      // 已经认出来的课先存草稿：跳去教务系统再回来，不用重新粘贴
+      try {
+        if (parsed.length) localStorage.setItem('keschedule.capture.draft', JSON.stringify(parsed));
+        else localStorage.removeItem('keschedule.capture.draft');
+      } catch (e) { /* 忽略 */ }
     }
+  }
+
+  function loadDraft() {
+    try {
+      var raw = localStorage.getItem('keschedule.capture.draft');
+      if (!raw) return [];
+      var list = JSON.parse(raw);
+      if (!Array.isArray(list)) return [];
+      return list.filter(function (c) { return c && c.name; });
+    } catch (e) { return []; }
   }
 
   function stepEl(no, children) {
@@ -420,7 +197,7 @@
 
   function openCapture() {
     openView('capture', '抓课表');
-    try { sessionStorage.setItem('keschedule.capture.pending', '1'); } catch (e) { /* 忽略 */ }
+    try { localStorage.setItem('keschedule.capture.pending', '1'); } catch (e) { /* 忽略 */ }
 
     var cfg = {};
     try { cfg = JSON.parse(localStorage.getItem('keschedule.sync.v2') || '{}') || {}; } catch (e) { cfg = {}; }
@@ -504,6 +281,7 @@
     var saveBtn = makeBtn('保存到课表', 'primary', function () {
       if (!parsed.length) return;
       var n = root.KSApp.applyCourses(parsed, {});
+      try { localStorage.removeItem('keschedule.capture.draft'); } catch (e) { /* 忽略 */ }
       closeView();
       if (root.KSAppSync && root.KSAppSync.report) root.KSAppSync.report(n);
       if (root.KSApp) {
@@ -526,8 +304,11 @@
     ui.foot.appendChild(retryBtn);
     ui.saveBtn = saveBtn;
 
-    parsed = [];
+    parsed = loadDraft();
     renderPreview();
+    if (parsed.length) {
+      status.textContent = '上次已经认出 ' + parsed.length + ' 门课，直接点「保存到课表」就行；重新粘贴会覆盖。';
+    }
     loadCred(function () { /* 顺便把账号备到内存，点复制时不用等 */ });
   }
 
@@ -594,13 +375,18 @@
 
     if (!status) return;
     if (parsed.length) {
-      status.textContent = '认出 ' + parsed.length + ' 门课，确认无误后点「保存到课表」。';
-    } else if (result.reason === 'need-day') {
-      status.textContent = '认出了课程名和周次，但拿不到星期/节次。请回到课表页用「全选 → 拷贝」再粘贴一次。';
+      var missing = parsed.filter(function (c) { return !c.day || !c.start; }).length;
+      status.textContent = missing
+        ? '认出 ' + parsed.length + ' 门课，其中 ' + missing + ' 门缺星期/节次，在下面逐条选一下再保存。'
+        : '认出 ' + parsed.length + ' 门课，确认无误后点「保存到课表」。';
+    } else if (result.reason === 'no-day') {
+      status.textContent = '这段文字里没有「星期几」。回到课表页复制时，把「星期一…星期日」那行表头一起选中；也可以先保存，之后在设置里手动补。';
     } else if (result.reason === 'no-structure') {
       status.textContent = '这段文字里没有表格结构。请回到课表页，长按空白处「全选 → 拷贝」，不是只选中一格。';
     } else if (result.reason === 'empty') {
       status.textContent = '粘贴的内容是空的，再试一次。';
+    } else if (result.reason === 'no-parser') {
+      status.textContent = '解析模块没加载成功，刷新一次页面再试。';
     } else {
       status.textContent = '没认出课程。多数情况是只复制了一格，或者课表页是图片。请「全选 → 拷贝」整页再试。';
     }
@@ -609,28 +395,90 @@
 
   var DAY_NAMES = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
+  function sectionCount() {
+    try {
+      var data = root.KSApp && root.KSApp.data ? root.KSApp.data() : null;
+      var total = data && data.settings ? Number(data.settings.sections) : 0;
+      if (total >= 1 && total <= 16) return total;
+    } catch (e) { /* 用默认值 */ }
+    return 12;
+  }
+
+  /** 缺星期 / 节次时，就地给两个下拉让用户补，不用重来一遍 */
+  function fixControls(course) {
+    var wrap = node('div', 'cap-fix');
+
+    var daySel = node('select', 'cap-select');
+    var dayEmpty = node('option', null, '选星期');
+    dayEmpty.value = '0';
+    daySel.appendChild(dayEmpty);
+    for (var d = 1; d <= 7; d++) {
+      var opt = node('option', null, DAY_NAMES[d]);
+      opt.value = String(d);
+      if (course.day === d) opt.selected = true;
+      daySel.appendChild(opt);
+    }
+    daySel.addEventListener('change', function () {
+      course.day = Number(daySel.value) || 0;
+      updateSaveState();
+    });
+    wrap.appendChild(daySel);
+
+    var secSel = node('select', 'cap-select');
+    var secEmpty = node('option', null, '选节次');
+    secEmpty.value = '0';
+    secSel.appendChild(secEmpty);
+    var total = sectionCount();
+    for (var s = 1; s <= total; s++) {
+      var item = node('option', null, '第' + s + '节');
+      item.value = String(s);
+      if (course.start === s) item.selected = true;
+      secSel.appendChild(item);
+    }
+    secSel.addEventListener('change', function () {
+      var value = Number(secSel.value) || 0;
+      course.start = value;
+      course.end = value;
+      updateSaveState();
+    });
+    wrap.appendChild(secSel);
+
+    return wrap;
+  }
+
+  function updateSaveState() {
+    var saveBtn = document.getElementById('capSave');
+    if (!saveBtn) return;
+    var ready = parsed.length > 0 && parsed.every(function (c) {
+      return c.day >= 1 && c.day <= 7 && c.start >= 1;
+    });
+    saveBtn.disabled = !ready;
+  }
+
   function renderPreview() {
     var box = document.getElementById('capPreview');
-    var saveBtn = document.getElementById('capSave');
     if (!box) return;
     box.innerHTML = '';
     if (!parsed.length) {
       box.hidden = true;
-      if (saveBtn) saveBtn.disabled = true;
+      updateSaveState();
       return;
     }
     box.hidden = false;
     parsed.forEach(function (c) {
       var row = node('div', 'cap-course');
-      var when = DAY_NAMES[c.day] + ' 第' + c.start + (c.end > c.start ? '-' + c.end : '') + '节';
+      var when = c.day && c.start
+        ? DAY_NAMES[c.day] + ' 第' + c.start + (c.end > c.start ? '-' + c.end : '') + '节'
+        : '待补';
       row.appendChild(node('span', 'cap-course-when', when));
       var main = node('span', 'cap-course-main', c.name);
       row.appendChild(main);
       var sub = [c.location, c.weekText].filter(Boolean).join(' · ');
       if (sub) row.appendChild(node('span', 'cap-course-sub', sub));
+      if (!c.day || !c.start) row.appendChild(fixControls(c));
       box.appendChild(row);
     });
-    if (saveBtn) saveBtn.disabled = false;
+    updateSaveState();
   }
 
   // ------------------------------------------------------------ 分享
@@ -768,6 +616,7 @@
   }
 
   root.KSCapture = {
+    parserVersion: (P && P.version) || 'inline',
     parseHtml: parseHtml,
     parseText: parseText,
     dayOf: dayOf,

@@ -1,5 +1,5 @@
 /*
- * 课表助手 · 网页版 1.4.0 —— 教务系统信息与「同步」入口
+ * 课表助手 · 网页版 1.4.1 —— 教务系统信息与「同步」入口
  *
  * 1.4.0 起不再有任何服务端：网页不替用户登录学校系统。
  * 这里只做三件事：
@@ -120,7 +120,7 @@
     if (!cfg.url) {
       setStatus('先填学校教务系统网址（登录页那个地址），以后点「同步」就不用再找。');
     } else if (!window.KSCrypto || !window.KSCrypto.hasStored()) {
-      setStatus(parts.join(' · ') + ' · 学号密码还没存，填一次就能自动填表');
+      setStatus(parts.join(' · ') + ' · 学号密码还没存，填一次就能在抓课页一键复制');
     } else {
       setStatus(parts.join(' · '));
     }
@@ -134,21 +134,49 @@
     var user = ($('syncUser') && $('syncUser').value || '').trim();
     var passEl = $('syncPass');
     var pass = passEl ? (passEl.value || '') : '';
-    if (pass.indexOf('•') === 0) return;   // 还是占位符，没改
+    var crypto = window.KSCrypto;
+    var stored = !!(crypto && crypto.hasStored());
+    var placeholder = pass.indexOf('•') === 0;
 
+    // 学号先落盘（不敏感），密码另外加密存
     cfg.username = user;
     saveCfg();
-    if (!window.KSCrypto) return;
-    if (!user && !pass) {
-      window.KSCrypto.clear();
+
+    if (!crypto) { render(); return; }
+
+    if (placeholder) {
+      // 密码框还是占位符：只改了学号。得把旧密码读回来一起重存，
+      // 否则密文里还是旧学号，抓课向导「复制学号」会复制错。
+      if (!stored) { render(); return; }
+      crypto.load().then(function (cred) {
+        if (!cred || !cred.password) { render(); return; }
+        return crypto.save(user, cred.password).then(function (res) {
+          if (res && res.ok === false) {
+            setStatus('这台浏览器的加密功能不可用，账号没有保存', 'error');
+          } else {
+            render();
+          }
+        });
+      }).catch(function () {
+        setStatus('读取已保存的账号失败，重新填一次密码试试', 'error');
+      });
       return;
     }
-    window.KSCrypto.save(user, pass).then(function (res) {
+
+    if (!user && !pass) {
+      crypto.clear();
+      render();
+      return;
+    }
+
+    crypto.save(user, pass).then(function (res) {
       if (res && res.ok === false) {
         setStatus('这台浏览器的加密功能不可用，密码没有保存（不会留明文）', 'error');
       } else {
         render();
       }
+    }).catch(function () {
+      setStatus('保存失败：可能是无痕模式或存储空间已满，密码没有写入', 'error');
     });
   }
 
