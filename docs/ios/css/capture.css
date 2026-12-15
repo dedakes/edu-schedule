@@ -358,3 +358,35 @@ body.cap-open { overflow: hidden; }
 .cap-course {
   flex-wrap: wrap;
 }
+/* 逐节微调：默认只列到「每天节数」，点按钮后补出后面几节 */
+.period-extra {
+  opacity: 0.62;
+}
+
+.period-extra .period-no::after {
+  content: '（未显示）';
+  font-size: 11px;
+  margin-left: 4px;
+  color: var(--muted, #8a8f98);
+}
+
+.period-all {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+/* 分享导入：保留我的作息 */
+.cap-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 2px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.cap-check input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
