@@ -537,6 +537,16 @@
     status.id = 'capImportStatus';
     ui.body.appendChild(status);
 
+    var keepBox = document.createElement('label');
+    keepBox.className = 'cap-check';
+    var keepInput = document.createElement('input');
+    keepInput.type = 'checkbox';
+    keepInput.id = 'capImportKeep';
+    keepInput.checked = true;
+    keepBox.appendChild(keepInput);
+    keepBox.appendChild(document.createTextNode('保留我现在的作息时间（上课时间、节数）'));
+    ui.body.appendChild(keepBox);
+
     ui.foot.appendChild(makeBtn('导入', 'primary', function () {
       var raw = String(ta.value || '').trim();
       if (!raw) { status.textContent = '先粘贴一条分享链接。'; return; }
@@ -553,10 +563,11 @@
       if (root.KSApp.data().courses.length &&
           !window.confirm('导入会覆盖现在的课表，继续？')) return;
 
+      var keep = keepInput.checked;
       var n = root.KSApp.applyCourses(payload.courses, {
         termLabel: payload.meta && payload.meta.termLabel,
         termStart: payload.meta && payload.meta.termStart,
-        settings: payload.settings
+        settings: keep ? null : payload.settings
       });
       closeView();
       root.KSApp.toast(n ? ('已导入 ' + n + ' 门课') : '没认出课程');
@@ -609,6 +620,17 @@
       });
       closeView();
       root.KSApp.toast(count ? ('已导入 ' + count + ' 门课') : '没认出课程');
+      if (count) root.KSApp.setTab('schedule');
+      if (count && root.KSAppSync && root.KSAppSync.report) root.KSAppSync.report(count);
+    }));
+    ui.foot.appendChild(makeBtn('只导入课表（留着我的作息）', 'ghost', function () {
+      var count = root.KSApp.applyCourses(payload.courses, {
+        termLabel: payload.meta && payload.meta.termLabel,
+        termStart: payload.meta && payload.meta.termStart,
+        settings: null
+      });
+      closeView();
+      root.KSApp.toast(count ? ('已导入 ' + count + ' 门课，作息没动') : '没认出课程');
       if (count) root.KSApp.setTab('schedule');
       if (count && root.KSAppSync && root.KSAppSync.report) root.KSAppSync.report(count);
     }));
