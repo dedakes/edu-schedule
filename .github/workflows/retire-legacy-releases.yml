@@ -1,0 +1,49 @@
+name: retire-legacy-releases
+
+# 一次性维护：下架 2.2.14 之前的新签名中间版。
+# 这些版本仍带未修缺陷：抓课页验证码回调递归闪退、提醒被压 1h 窗口/倒计时冻结/划掉即消失、
+# 正方学校解析碎行、抓完回不到课表页等（均在 2.2.12~2.2.14 陆续修复）。
+# 整删 Release 与 tag；保留旧签名线 v2.1.13/2.1.14/2.1.15 与稳定线 v2.2.14/2.2.15/2.2.16。
+# 跑完即从仓库删除本 workflow。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/retire-legacy-releases.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  retire:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Retire legacy releases and tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAGS: v2.2.0 v2.2.1 v2.2.4 v2.2.12 v2.2.13
+        run: |
+          set -euo pipefail
+          echo '== releases before =='
+          gh release list
+          for t in $TAGS; do
+            if gh release view "$t" >/dev/null 2>&1; then
+              echo ">> deleting release $t"
+              gh release delete "$t" --yes
+            else
+              echo ">> release $t missing, skip"
+            fi
+            if git ls-remote --tags origin | grep -q "refs/tags/$t$"; then
+              echo ">> deleting tag $t"
+              gh api -X DELETE "repos/$REPO/git/refs/tags/$t"
+            else
+              echo ">> tag $t missing, skip"
+            fi
+          done
+          echo '== releases after =='
+          gh release list
