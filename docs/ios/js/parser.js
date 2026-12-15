@@ -96,7 +96,18 @@
   function sectionSpan(text) {
     var s = String(text == null ? '' : text).replace(/\s+/g, '').trim();
     if (!s || s.length > 14) return null;
+    // 「1-16周」「3-10周(双)」是周次，不是节次
+    if (/周/.test(s)) return null;
+    // 「教1-101」「A101」「三教3106」是地点，里面的数字不是节次
+    if (/(楼|室|馆|场|中心|机房|校区|实验|教\d|[A-Za-z]+\d)/.test(s)) return null;
     if (DAY_RE.test(s) || /^周[一二三四五六日天]$/.test(s)) return null;
+
+    // 没有「节」字时，整串必须只剩数字和中文字数（1-2 / 一二 / 3,4），
+    // 否则「张三」这种教师名里的「三」会被当成第 3 节
+    if (s.indexOf('节') < 0) {
+      var residue = s.replace(/[0-9一二三四五六七八九十]/g, '').replace(/[-~—－至到,，、,]/g, '');
+      if (residue) return null;
+    }
 
     var nums = [];
     String(s).replace(/\d{1,2}/g, function (num) {
@@ -877,13 +888,55 @@
       var text = String(line || '').trim();
       if (text.length < 6) return;
       var day = dayOf(text);
-      var span = sectionSpan(text);
+      var span = sectionsInLine(text);
       if (!day || !span) return;
-      var cleaned = text.replace(DAY_RE, ' ').replace(SECTION_HEAD_RE, ' ');
-      var course = buildCourse([cleaned], day, span[0], span[1], weeksOf([text], []), bracketSection(text));
+      var cleaned = text
+        .replace(/星期[一二三四五六日天]|周[一二三四五六日天]/g, ' ')
+        .replace(/第?\s*(?:[0-9]{1,2}|[一二三四五六七八九十]{1,4})\s*[-~—－到至]\s*(?:[0-9]{1,2}|[一二三四五六七八九十]{1,4})\s*节/g, ' ')
+        .replace(/\[\s*[0-9]{1,2}\s*[-~—－]\s*[0-9]{1,2}\s*\]/g, ' ')
+        .replace(/第\s*(?:[0-9]{1,2}|[一二三四五六七八九十]{1,4})\s*节/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      var tokens = splitTokens(cleaned);
+      if (!tokens.length) return;
+      var course = buildCourse(tokens, day, span[0], span[1], weeksOf(tokens, []), null);
       if (course) courses.push(course);
     });
     return courses;
+  }
+
+  /** 从一整行里抠节次：只认显式写法，避免把「1-16周」当节次 */
+  function sectionsInLine(text) {
+    var s = String(text == null ? '' : text).replace(/\s+/g, '');
+    var seg = '(?:[0-9]{1,2}|[一二三四五六七八九十]{1,4})';
+    var m = s.match(new RegExp('第?(' + seg + ')[-~—－到至](' + seg + ')节'));
+    if (m) return toSpan(m[1], m[2]);
+    m = s.match(new RegExp('\\[\\s*(' + seg + ')\\s*[-~—－]\\s*(' + seg + ')\\s*\\]'));
+    if (m) return toSpan(m[1], m[2]);
+    m = s.match(new RegExp('第(' + seg + ')节'));
+    if (m) {
+      var one = toNum(m[1]);
+      if (one) return [one, one];
+    }
+    return null;
+  }
+
+  function toNum(part) {
+    var seg = String(part == null ? '' : part).trim();
+    if (!seg) return 0;
+    if (/^[0-9]+$/.test(seg)) {
+      var n = Number(seg);
+      return (n >= 1 && n <= MAX_SECTION) ? n : 0;
+    }
+    var arr = chineseNumbers(seg);
+    return arr.length ? arr[0] : 0;
+  }
+
+  function toSpan(a, b) {
+    var x = toNum(a);
+    var y = toNum(b);
+    if (!x || !y) return null;
+    return [Math.min(x, y), Math.max(x, y)];
   }
 
   function scoreOf(courses) {
@@ -967,7 +1020,7 @@
   }
 
   root.KSParser = {
-    version: '1.4.2',
+    version: '1.4.3',
     parseHtml: parseHtml,
     parseText: parseText,
     parseGrid: function (doc) { return merge(parseGrid(doc)); },
