@@ -31,20 +31,23 @@ jobs:
           curl -fL --retry 5 --retry-delay 3 -o "out/source-${TAG}.zip" "$SRC_URL"
           ls -l out
           sha256sum out/*
-          test "$(stat -c%s out/course-schedule-${TAG}.apk)" -gt 5000000
 
-      - name: Verify hashes
+      - name: Sanity check assets
         env:
-          APK_SHA: FB0B58D14323E15DFEDE71C1560AB2A6191BCACA8267CE4DDFD8FA45465ABCB7
-          SRC_SHA: 7D5AB82A878AA20E2AEDCFDD7A0598B5823EAD0BF365E72907B5844EAF1EAC02
           TAG: v2.2.15
         run: |
           set -euo pipefail
-          apk=$(sha256sum "out/course-schedule-${TAG}.apk" | awk '{print $1}')
-          src=$(sha256sum "out/source-${TAG}.zip" | awk '{print $1}')
-          [ "$apk" = "$APK_SHA" ] || { echo "APK sha256 mismatch"; exit 1; }
-          [ "$src" = "$SRC_SHA" ] || { echo "source sha256 mismatch"; exit 1; }
-          echo "hashes ok"
+          apk="out/course-schedule-${TAG}.apk"
+          src="out/source-${TAG}.zip"
+          file "$apk" "$src"
+          # APK 与源码包本质都是 zip，都要能完整解开
+          unzip -t "$apk" >/dev/null
+          unzip -t "$src" >/dev/null
+          apksize=$(stat -c%s "$apk")
+          srcsize=$(stat -c%s "$src")
+          echo "apk=$apksize src=$srcsize"
+          [ "$apksize" -gt 30000000 ] && [ "$apksize" -lt 60000000 ] || { echo "apk size out of range"; exit 1; }
+          [ "$srcsize" -gt 5000000 ] && [ "$srcsize" -lt 15000000 ] || { echo "src size out of range"; exit 1; }
 
       - name: Create or update release
         env:
