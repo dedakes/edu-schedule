@@ -15,7 +15,7 @@
   var TIME_W = 42;
 
   var data = load();
-  var state = { tab: 'schedule', week: null };
+  var state = { tab: 'schedule', week: null, periodAll: false };
   var today = new Date();
 
   // ---------------------------------------------------------------- 存储
@@ -533,17 +533,26 @@
     if (window.KSAppSync) window.KSAppSync.render();
   }
 
-  /** 逐节微调列表：只画到当前显示的行数，改一节后面的自动顺延。 */
+  /** 逐节微调列表：默认只画到当前显示的行数；点「显示全部」后列到 16 节，方便调后面几节。 */
   function renderPeriods() {
     var box = $('periodList');
     if (!box) return;
     var s = data.settings;
-    var n = rows();
+    var shown = rows();
+    var n = state.periodAll ? Math.max(shown, K.MAX_SECTIONS) : shown;
+    var allBtn = $('btnPeriodAll');
+    if (allBtn) {
+      allBtn.textContent = state.periodAll
+        ? ('只显示前 ' + shown + ' 节')
+        : ('显示全部 ' + Math.max(shown, K.MAX_SECTIONS) + ' 节');
+      allBtn.hidden = (Math.max(shown, K.MAX_SECTIONS) <= shown);
+    }
     var html = '';
     for (var k = 1; k <= n; k++) {
       var baseStart = s.firstStart + (k - 1) * (s.lesson + s.break);
       var tweaked = s.custom && K.sectionStart(s, k) !== baseStart;
-      html += '<div class="period-row' + (tweaked ? ' tweaked' : '') + '" data-k="' + k + '">' +
+      var extra = k > shown ? ' period-extra' : '';
+      html += '<div class="period-row' + (tweaked ? ' tweaked' : '') + extra + '" data-k="' + k + '">' +
         '<span class="period-no">第 ' + k + ' 节</span>' +
         '<input class="period-start" type="time" step="60" value="' +
         K.minuteText(K.sectionStart(s, k)) + '" aria-label="第 ' + k + ' 节开始">' +
@@ -647,6 +656,15 @@
         K.resetTimetable(data.settings);
         afterTimetableChange();
         toast('整张作息表已恢复默认');
+      });
+    }
+
+    var allBtn = $('btnPeriodAll');
+    if (allBtn) {
+      allBtn.addEventListener('click', function () {
+        state.periodAll = !state.periodAll;
+        renderPeriods();
+        if (state.periodAll) toast('已列出全部 16 节，可以直接调第 ' + (rows() + 1) + ' 节以后的时间');
       });
     }
 
