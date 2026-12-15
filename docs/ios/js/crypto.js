@@ -92,9 +92,18 @@
         p: String(password || '')
       }));
       return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, plain).then(function (ct) {
-        localStorage.setItem(LS_KEY, JSON.stringify({ v: 1, iv: b64(iv), ct: b64(ct) }));
+        try {
+          localStorage.setItem(LS_KEY, JSON.stringify({ v: 1, iv: b64(iv), ct: b64(ct) }));
+        } catch (e) {
+          // 无痕模式、存储满：不存就不存，但不能静默失败
+          return { ok: false, reason: 'storage' };
+        }
         return { ok: true };
+      }).catch(function () {
+        return { ok: false, reason: 'crypto' };
       });
+    }).catch(function () {
+      return { ok: false, reason: 'key' };
     });
   }
 

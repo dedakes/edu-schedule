@@ -1,5 +1,5 @@
 /*
- * 课表助手 · 网页版 1.4.2 —— 教务系统信息与「同步」入口
+ * 课表助手 · 网页版 1.4.3 —— 教务系统信息与「同步」入口
  *
  * 1.4.0 起不再有任何服务端：网页不替用户登录学校系统。
  * 这里只做三件事：
@@ -130,6 +130,13 @@
     if (window.KSCapture) window.KSCapture.open();
   }
 
+  /** 加密保存失败时给一句人话：区分「浏览器不支持加密」和「存储写不进去」 */
+  function failText(res, tail) {
+    if (res && res.reason === 'storage') return '存储空间不足或处于无痕模式，' + tail;
+    if (res && res.reason === 'key') return '这台浏览器生不成加密密钥（无痕模式常见），' + tail;
+    return '这台浏览器的加密功能不可用，' + tail;
+  }
+
   function saveCred() {
     var user = ($('syncUser') && $('syncUser').value || '').trim();
     var passEl = $('syncPass');
@@ -152,7 +159,7 @@
         if (!cred || !cred.password) { render(); return; }
         return crypto.save(user, cred.password).then(function (res) {
           if (res && res.ok === false) {
-            setStatus('这台浏览器的加密功能不可用，账号没有保存', 'error');
+            setStatus(failText(res, '账号没有保存'), 'error');
           } else {
             render();
           }
@@ -171,7 +178,7 @@
 
     crypto.save(user, pass).then(function (res) {
       if (res && res.ok === false) {
-        setStatus('这台浏览器的加密功能不可用，密码没有保存（不会留明文）', 'error');
+        setStatus(failText(res, '密码没有保存（不会留明文）'), 'error');
       } else {
         render();
       }
