@@ -1,0 +1,4 @@
+release: v2.2.18
+checked_at: 2026-12-21T10:16:08Z
+asset: course-schedule-v2.2.18.apk | 42749242 bytes | https://github.com/dedakes/edu-schedule/releases/download/v2.2.18/course-schedule-v2.2.18.apk
+asset: source-v2.2.18.zip | 7168637 bytes | https://github.com/dedakes/edu-schedule/releases/download/v2.2.18/source-v2.2.18.zip
